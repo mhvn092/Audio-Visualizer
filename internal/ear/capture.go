@@ -3,30 +3,50 @@ package ear
 import (
 	"fmt"
 	"runtime"
+	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"visualizer/internal/clock"
 
 	"github.com/go-ole/go-ole"
 	"github.com/moutend/go-wca/pkg/wca"
 )
 
 type Capturer struct {
-	analyzer *Analyzer
+	analyzer atomic.Pointer[Analyzer]
 	stopChan chan struct{}
 }
 
 func NewCapturer() *Capturer {
-	return &Capturer{
-		analyzer: NewAnalyzer(512, 44100.0),
+	c := &Capturer{
 		stopChan: make(chan struct{}),
 	}
+	// Initial default analyzer (44100 Hz fallback before WASAPI reports hardware rate)
+	c.analyzer.Store(NewAnalyzer(44100.0))
+	return c
 }
 
-func (c *Capturer) GetFeatures() AudioFeatures {
-	if c.analyzer != nil {
-		return c.analyzer.GetFeatures()
+func (c *Capturer) GetFeatures() clock.Features {
+	if a := c.analyzer.Load(); a != nil {
+		return a.GetFeatures()
 	}
-	return AudioFeatures{}
+	return clock.Features{Silent: true}
+}
+
+func (c *Capturer) GetClock() clock.Clock {
+	if a := c.analyzer.Load(); a != nil {
+		return a.GetClock()
+	}
+	return clock.Clock{BPM: 120.0}
+}
+
+// GetLatencyMs returns the estimated audio-to-analysis latency in milliseconds.
+func (c *Capturer) GetLatencyMs() float64 {
+	if a := c.analyzer.Load(); a != nil {
+		return a.LatencyMs()
+	}
+	return 0
 }
 
 func (c *Capturer) Start() error {
@@ -70,7 +90,8 @@ func (c *Capturer) Start() error {
 		}
 
 		sampleRate := float64(wfx.NSamplesPerSec)
-		c.analyzer = NewAnalyzer(512, sampleRate)
+		// Atomic store of real sample rate analyzer BEFORE capture starts
+		c.analyzer.Store(NewAnalyzer(sampleRate))
 
 		var defaultPeriod, minimumPeriod wca.REFERENCE_TIME
 		if err := ac.GetDevicePeriod(&defaultPeriod, &minimumPeriod); err != nil {
@@ -97,6 +118,10 @@ func (c *Capturer) Start() error {
 
 		errChan <- nil // Signal successful audio capture start
 
+		// Preallocate mono sample buffer to completely eliminate per-packet heap allocations
+		monoSamples := make([]float32, 16384)
+		lastPacketTime := time.Now()
+
 		ticker := time.NewTicker(5 * time.Millisecond)
 		defer ticker.Stop()
 
@@ -107,6 +132,21 @@ func (c *Capturer) Start() error {
 			case <-ticker.C:
 				var packetLength uint32
 				if err := acc.GetNextPacketSize(&packetLength); err != nil || packetLength == 0 {
+					// D2: Loopback sends no packets while idle/paused.
+					// If >50ms pass without packets, synthesize zeros so features decay to silence.
+					if time.Since(lastPacketTime) > 50*time.Millisecond {
+						analyzer := c.analyzer.Load()
+						if analyzer != nil {
+							zerosCount := int(sampleRate * 0.050) // 50 ms of zeros
+							if zerosCount > len(monoSamples) {
+								zerosCount = len(monoSamples)
+							}
+							clear(monoSamples[:zerosCount])
+							nowQPC := time.Duration(time.Now().UnixNano())
+							analyzer.ProcessSamples(monoSamples[:zerosCount], nowQPC, true, false)
+						}
+						lastPacketTime = time.Now()
+					}
 					continue
 				}
 
@@ -121,34 +161,59 @@ func (c *Capturer) Start() error {
 						break
 					}
 
-					if framesAvailable > 0 && flags == 0 && data != nil {
-						channels := int(wfx.NChannels)
-						bitsPerSample := int(wfx.WBitsPerSample)
-						totalSamples := int(framesAvailable) * channels
+					lastPacketTime = time.Now()
+					nFrames := int(framesAvailable)
 
-						monoSamples := make([]float32, int(framesAvailable))
+					// Expand preallocated mono buffer if unexpectedly large
+					if nFrames > len(monoSamples) {
+						monoSamples = make([]float32, nFrames*2)
+					}
 
-						if bitsPerSample == 32 {
-							rawSamples := (*[1 << 26]float32)(unsafe.Pointer(data))[:totalSamples:totalSamples]
-							for i := 0; i < int(framesAvailable); i++ {
-								var sum float32
-								for ch := 0; ch < channels; ch++ {
-									sum += rawSamples[i*channels+ch]
+					// QPC position is in 100 ns units
+					audioTimestamp := time.Duration(qpcPosition * 100)
+					if audioTimestamp == 0 {
+						audioTimestamp = time.Duration(time.Now().UnixNano())
+					}
+
+					isSilent := (flags & wca.AUDCLNT_BUFFERFLAGS_SILENT) != 0
+					isDiscontinuity := (flags & wca.AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0
+
+					analyzer := c.analyzer.Load()
+
+					if analyzer != nil && nFrames > 0 {
+						if isSilent {
+							// Feed framesAvailable zeros to analyzer
+							clear(monoSamples[:nFrames])
+							analyzer.ProcessSamples(monoSamples[:nFrames], audioTimestamp, true, isDiscontinuity)
+						} else if data != nil {
+							channels := int(wfx.NChannels)
+							bitsPerSample := int(wfx.WBitsPerSample)
+							totalSamples := nFrames * channels
+
+							if bitsPerSample == 32 {
+								rawSamples := (*[1 << 26]float32)(unsafe.Pointer(data))[:totalSamples:totalSamples]
+								for i := 0; i < nFrames; i++ {
+									var sum float32
+									base := i * channels
+									for ch := 0; ch < channels; ch++ {
+										sum += rawSamples[base+ch]
+									}
+									monoSamples[i] = sum / float32(channels)
 								}
-								monoSamples[i] = sum / float32(channels)
-							}
-						} else if bitsPerSample == 16 {
-							rawSamples := (*[1 << 26]int16)(unsafe.Pointer(data))[:totalSamples:totalSamples]
-							for i := 0; i < int(framesAvailable); i++ {
-								var sum float32
-								for ch := 0; ch < channels; ch++ {
-									sum += float32(rawSamples[i*channels+ch]) / 32768.0
+							} else if bitsPerSample == 16 {
+								rawSamples := (*[1 << 26]int16)(unsafe.Pointer(data))[:totalSamples:totalSamples]
+								for i := 0; i < nFrames; i++ {
+									var sum float32
+									base := i * channels
+									for ch := 0; ch < channels; ch++ {
+										sum += float32(rawSamples[base+ch]) / 32768.0
+									}
+									monoSamples[i] = sum / float32(channels)
 								}
-								monoSamples[i] = sum / float32(channels)
 							}
+
+							analyzer.ProcessSamples(monoSamples[:nFrames], audioTimestamp, false, isDiscontinuity)
 						}
-
-						c.analyzer.ProcessSamples(monoSamples)
 					}
 
 					acc.ReleaseBuffer(framesAvailable)
