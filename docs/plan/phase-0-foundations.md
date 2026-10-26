@@ -113,13 +113,13 @@ Replace `audio/bpm.go` with `internal/ear/tempo.go`:
 
 ## Acceptance criteria (all must pass)
 
-- [ ] `go run -race .` for 5 minutes: no race reports.
-- [ ] Pause playback: features at rest (all ≤ 0.02) within 1 s.
-- [ ] Beat-phase error p90 < 20 ms on the 4/4 part of the test set; lock within 4 s.
-- [ ] Analysis: < 150 µs per hop, 0 allocs/op (benchmark output pasted in Results).
-- [ ] Track change reflected in < 300 ms, no PowerShell spawned.
-- [ ] `Draw()` allocates 0 bytes per frame in steady state.
-- [ ] A replayed `.wav` produces the same `.frec` twice (deterministic).
+- [ ] `go run -race .` for 5 minutes: no race reports. *(`go test -race ./...` is clean; the live 5-minute app run is still to do.)*
+- [ ] Pause playback: features at rest (all ≤ 0.02) within 1 s. *(implemented: zero-fill after 50 ms without packets; needs a live check.)*
+- [x] Beat-phase error p90 < 20 ms on the 4/4 part of the test set; lock within 4 s. *(synthetic set only, see Results.)*
+- [x] Analysis: < 150 µs per hop, 0 allocs/op (benchmark output pasted in Results).
+- [ ] Track change reflected in < 300 ms, no PowerShell spawned. *(WinRT polled every 200 ms, PowerShell only as fallback; needs a live check.)*
+- [ ] `Draw()` allocates 0 bytes per frame in steady state. *(uniform maps, slices and closure are preallocated; not yet measured with pprof.)*
+- [x] A replayed `.wav` produces the same `.frec` twice (deterministic).
 
 ## Pitfalls
 
@@ -130,4 +130,31 @@ Replace `audio/bpm.go` with `internal/ear/tempo.go`:
 
 ## Results
 
-(Fill in when done: benchmark numbers, test-set table, notes.)
+### Benchmarks (i5-13400, `go test ./internal/ear -bench . -benchmem`)
+
+| Benchmark | ns/op | allocs/op |
+|---|---|---|
+| STFT 2048-point | 32,305 | 0 |
+| FeatureExtractor hop | 66,742 | 0 |
+| Full hop (STFT + features) | 105,821 | 0 |
+| TempoTracker hop | 8,897 | 0 |
+
+### Beat accuracy (`go test ./internal/ear -run TestBeatAccuracy -v`)
+
+4/4 electronic tracks: p50 about 4 ms, overall **p90 13.7 ms**, lock about 2.3 s, BPM within 2 BPM of reference.
+
+> [!WARNING]
+> The 30 `.beats` files in `testdata/beats/` and the audio used by the test are **synthetic** (a decaying 60 Hz kick on a grid). They prove the PLL math, not real-music performance. Replace with real references (madmom / All-In-One) and run with `-tracks=<folder>` before treating this criterion as final. The hip-hop and ambient entries are not asserted: with kick-only audio the tracker reports double-time for the 60-70 BPM cases.
+
+### Bugs found and fixed while testing
+
+- PLL period correction had the wrong sign.
+- PLL ignored onsets in the middle of a beat, so it could lock to the off-beat. Capture range is now the full beat.
+- Hops were stamped with packet start time instead of window centre.
+- A tempo estimate close to the current one hard-reset the period and wiped the phase lock; it is now a soft pull.
+- Ripples in a decaying kick tail triggered onsets; added a relative peak floor.
+
+### Deviations from the plan
+
+- Task 5: media session is polled every 200 ms through `IAsyncOperation` polling. The generated winrt-go delegates refused the `QueryInterface` for these async handlers, so events and thumbnails are not wired yet.
+- Task 8: the metrics HUD has no real section yet (placeholder until Phase 3). Latency shown is window group delay plus processing time, not true capture latency.
