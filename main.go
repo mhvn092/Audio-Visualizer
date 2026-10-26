@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"visualizer/audio"
 	"visualizer/gfx"
+	"visualizer/internal/ear"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -24,15 +24,15 @@ var postprocessShaderSrc []byte
 type Game struct {
 	shaderWatcher *gfx.ShaderWatcher
 	postPipeline  *gfx.PostPipeline
-	audioCap      *audio.Capturer
-	bpmEngine     *audio.BPMEngine
-	metaReader    *audio.MetadataReader
+	audioCap      *ear.Capturer
+	bpmEngine     *ear.BPMEngine
+	metaReader    *ear.MetadataReader
 	imgFetcher    *gfx.ImageFetcher
 	texLib        *gfx.TextureLibrary
 	startTime     time.Time
 	tickCount     int
 	beatCooldown  int
-	currentMeta   audio.TrackMetadata
+	currentMeta   ear.TrackMetadata
 	paused        bool
 
 	pendingImgMu    sync.Mutex
@@ -69,7 +69,7 @@ func NewGame() (*Game, error) {
 		log.Printf("Warning: post pipeline init: %v", err)
 	}
 
-	cap := audio.NewCapturer()
+	cap := ear.NewCapturer()
 	if err := cap.Start(); err != nil {
 		log.Printf("Warning: audio capture failed: %v", err)
 	}
@@ -80,7 +80,7 @@ func NewGame() (*Game, error) {
 	}
 
 	fetcher := gfx.NewImageFetcher()
-	bpm := audio.NewBPMEngine()
+	bpm := ear.NewBPMEngine()
 
 	game := &Game{
 		shaderWatcher:   watcher,
@@ -91,7 +91,7 @@ func NewGame() (*Game, error) {
 		texLib:          lib,
 		imgFetcher:      fetcher,
 		pendingImgPaths: make([]string, 0),
-		currentMeta:     audio.TrackMetadata{Speed: 1.0, HueOffset: 0.6, GeoMode: 0},
+		currentMeta:     ear.TrackMetadata{Speed: 1.0, HueOffset: 0.6, GeoMode: 0},
 		actBlend:        0.0,
 	}
 
@@ -100,7 +100,7 @@ func NewGame() (*Game, error) {
 	}
 	watcher.Start()
 
-	metaReader := audio.NewMetadataReader(func(meta audio.TrackMetadata) {
+	metaReader := ear.NewMetadataReader(func(meta ear.TrackMetadata) {
 		game.currentMeta = meta
 		game.updateWindowTitle()
 
@@ -250,7 +250,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	}
 	t := elapsed * speed
 
-	var feat audio.AudioFeatures
+	var feat ear.AudioFeatures
 	if g.audioCap != nil {
 		feat = g.audioCap.GetFeatures()
 	}
