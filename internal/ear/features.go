@@ -9,10 +9,10 @@ import (
 )
 
 const (
-	NumMelBands      = 64
-	HistoryLength    = 192 // ~1.02 seconds at 187.5 Hz hop rate
-	MinOnsetSpacing  = 15  // ~80 ms at 5.33 ms/hop (187.5 Hz)
-	LoudnessWinHops  = 75  // ~400 ms
+	NumMelBands     = 64
+	HistoryLength   = 192 // ~1.02 seconds at 187.5 Hz hop rate
+	MinOnsetSpacing = 15  // ~80 ms at 5.33 ms/hop (187.5 Hz)
+	LoudnessWinHops = 75  // ~400 ms
 )
 
 // MelFilter stores the start/end bin and weights for one mel band
@@ -38,11 +38,11 @@ type FeatureExtractor struct {
 	diffMags []float32
 
 	// Bin ranges for elements
-	kickStartBin, kickEndBin   int // 40 - 120 Hz
-	snare1Start, snare1End     int // 150 - 300 Hz
-	snare2Start, snare2End     int // 2000 - 6000 Hz
-	hatStart, hatEnd           int // 7000 - 15000 Hz
-	vocalStart, vocalEnd       int // 300 - 3000 Hz
+	kickStartBin, kickEndBin int // 40 - 120 Hz
+	snare1Start, snare1End   int // 150 - 300 Hz
+	snare2Start, snare2End   int // 2000 - 6000 Hz
+	hatStart, hatEnd         int // 7000 - 15000 Hz
+	vocalStart, vocalEnd     int // 300 - 3000 Hz
 
 	// Flux history buffers for adaptive thresholding
 	kickHistory  [HistoryLength]float32
@@ -518,7 +518,16 @@ func (fe *FeatureExtractor) calcAdaptiveOnset(val float32, hist *[HistoryLength]
 	denom := 3.0*mad + 0.05
 	excess := (val - threshold) / denom
 
-	if excess > 0.05 && *cooldown == 0 {
+	// Relative peak floor: ignore ripples in a decaying tail; a real onset must be a
+	// substantial fraction of the strongest flux seen in the last second.
+	var peak float32
+	for i := 0; i < n; i++ {
+		if hist[i] > peak {
+			peak = hist[i]
+		}
+	}
+
+	if excess > 0.05 && val > 0.35*peak && *cooldown == 0 {
 		*cooldown = MinOnsetSpacing
 		if excess > 1.0 {
 			return 1.0

@@ -72,16 +72,16 @@ type Game struct {
 	evolution float32
 
 	// Preallocated per-frame state so Draw() does not allocate (D11)
-	uniforms     map[string]any
-	screenSize   []float32
-	artColor1    []float32
-	artColor2    []float32
-	artColor3    []float32
-	drawOpts     ebiten.DrawRectShaderOptions
-	renderScene  func(target *ebiten.Image)
-	frameW       int
-	frameH       int
-	framePhoto   *ebiten.Image
+	uniforms    map[string]any
+	screenSize  []float32
+	artColor1   []float32
+	artColor2   []float32
+	artColor3   []float32
+	drawOpts    ebiten.DrawRectShaderOptions
+	renderScene func(target *ebiten.Image)
+	frameW      int
+	frameH      int
+	framePhoto  *ebiten.Image
 }
 
 func NewGame(replayPath string) (*Game, error) {

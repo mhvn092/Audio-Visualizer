@@ -10,10 +10,10 @@ import (
 
 // WAVData holds decoded mono float32 audio samples and metadata.
 type WAVData struct {
-	SampleRate   float64
-	NumChannels  int
+	SampleRate    float64
+	NumChannels   int
 	BitsPerSample int
-	Samples      []float32 // Mono normalized -1.0 to 1.0
+	Samples       []float32 // Mono normalized -1.0 to 1.0
 }
 
 // ReadWAVFile opens and parses an uncompressed PCM or IEEE Float WAV file.

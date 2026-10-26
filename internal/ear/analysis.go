@@ -78,17 +78,22 @@ func (a *Analyzer) ProcessSamples(samples []float32, t time.Duration, isSilent b
 		a.tempo.Reset()
 	}
 
+	// t is the timestamp of samples[0]; the buffer may still hold older samples,
+	// so the first window starts earlier than t by the buffered duration.
+	buffered := time.Duration(float64(len(a.sampleBuffer)) / a.sampleRate * float64(time.Second))
+	windowStart := t - buffered
+	halfWindow := time.Duration(float64(FFTSize/2) / a.sampleRate * float64(time.Second))
+
 	a.sampleBuffer = append(a.sampleBuffer, samples...)
 
-	hopTime := t
 	for len(a.sampleBuffer) >= FFTSize {
 		window := a.sampleBuffer[:FFTSize]
 
 		// 1. STFT (zero alloc)
 		mags := a.stft.ProcessWindow(window)
 
-		// 2. Feature extraction (mel bands, flux, loudness, centroid, flatness, chroma) (zero alloc)
-		feat := a.features.ProcessHop(mags, hopTime, isSilent)
+		// 2. Feature extraction, stamped with the window-center audio time (zero alloc)
+		feat := a.features.ProcessHop(mags, windowStart+halfWindow, isSilent)
 
 		// 3. Beat / Tempo tracking (zero alloc)
 		_ = a.tempo.ProcessHop(feat)
@@ -97,7 +102,7 @@ func (a *Analyzer) ProcessSamples(samples []float32, t time.Duration, isSilent b
 		copy(a.sampleBuffer, a.sampleBuffer[HopSize:])
 		a.sampleBuffer = a.sampleBuffer[:len(a.sampleBuffer)-HopSize]
 
-		hopTime += a.hopDuration
+		windowStart += a.hopDuration
 	}
 
 	// Safety clamp: keep at most FFTSize * 2 to prevent unbounded growth if caller overfeeds

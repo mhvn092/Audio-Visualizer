@@ -27,12 +27,13 @@ type TempoTracker struct {
 	lastAudio time.Duration
 
 	// BPM & autocorrelation state
-	currentBPM     float32
-	periodSec      float64 // 60.0 / currentBPM
-	candidateBPM   float32
-	candidateHops  int
-	tempoConf      float32
-	pllErrorVar    float32 // Running variance of PLL errors
+	currentBPM    float32
+	periodSec     float64 // 60.0 / currentBPM
+	candidateBPM  float32
+	candidateHops int
+	tempoConf     float32
+	pllErrorVar   float32 // Running variance of PLL errors
+	tempoLocked   bool    // true once a first confident tempo has been adopted
 
 	// Phase Lock Loop (PLL)
 	beatPhase float32 // 0..1 within beat
@@ -54,10 +55,11 @@ type TempoTracker struct {
 func NewTempoTracker(sampleRate float64) *TempoTracker {
 	hopRate := sampleRate / float64(HopSize)
 	tt := &TempoTracker{
-		sampleRate: sampleRate,
-		hopRate:    hopRate,
-		currentBPM: 120.0,
-		periodSec:  60.0 / 120.0,
+		sampleRate:  sampleRate,
+		hopRate:     hopRate,
+		currentBPM:  120.0,
+		periodSec:   60.0 / 120.0,
+		pllErrorVar: 0.1,
 	}
 
 	initial := &clock.Clock{
@@ -76,7 +78,8 @@ func (tt *TempoTracker) Reset() {
 	tt.hopCount = 0
 	tt.candidateHops = 0
 	tt.tempoConf = 0
-	tt.pllErrorVar = 0.5
+	tt.pllErrorVar = 0.1
+	tt.tempoLocked = false
 	tt.beatPhase = 0
 	tt.beatCount = 0
 	tt.barCount = 0
@@ -140,31 +143,41 @@ func (tt *TempoTracker) ProcessHop(feat clock.Features) clock.Clock {
 
 	// 4. PLL phase correction from detected kick/snare onsets
 	if (feat.Kick > 0.25 || feat.Snare > 0.35) && !feat.Silent {
-		// Only correct if onset is within +/- 25% of a predicted beat
+		// Map the onset to the nearest predicted beat: err in [-0.5, 0.5).
+		// A dead zone here would let the loop get trapped locked onto the off-beat, so
+		// the full beat is a capture range; gains drop when far from the predicted beat.
 		var phaseErr float32
-		isNearBeat := false
-
-		if tt.beatPhase < 0.25 {
-			// Beat predicted recently; we are slightly ahead of the onset
-			phaseErr = tt.beatPhase
-			isNearBeat = true
-		} else if tt.beatPhase > 0.75 {
-			// Beat predicted soon; we are slightly behind the onset
-			phaseErr = tt.beatPhase - 1.0
-			isNearBeat = true
+		if tt.beatPhase < 0.5 {
+			phaseErr = tt.beatPhase // predicted beat fired just before this onset
+		} else {
+			phaseErr = tt.beatPhase - 1.0 // predicted beat is just ahead of this onset
 		}
 
-		if isNearBeat {
-			// Phase correction: phase -= 0.2 * err
-			tt.beatPhase -= 0.2 * phaseErr
+		phaseGain := float32(0.2)
+		periodGain := float32(0.02)
+		// While acquiring (high error variance) pull the phase in much harder.
+		acq := tt.pllErrorVar / 0.01
+		if acq > 1 {
+			acq = 1
+		}
+		phaseGain += 0.5 * acq
+		if phaseErr > 0.25 || phaseErr < -0.25 {
+			phaseGain = 0.1 + 0.4*acq
+			periodGain = 0 // too far off to trust for a tempo correction
+		}
+
+		{
+			// Phase correction: move toward the onset
+			tt.beatPhase -= phaseGain * phaseErr
 			if tt.beatPhase < 0 {
 				tt.beatPhase += 1.0
 			} else if tt.beatPhase >= 1.0 {
 				tt.beatPhase -= 1.0
 			}
 
-			// Period correction: period += 0.02 * err * period
-			tt.periodSec -= float64(0.02 * phaseErr) * tt.periodSec
+			// Period correction: phaseErr > 0 means our beat fired before the onset
+			// (we are ahead), so the period is too short and must lengthen.
+			tt.periodSec += float64(periodGain*phaseErr) * tt.periodSec
 
 			// Clamp period to 70 - 180 BPM
 			minPeriod := 60.0 / 180.0
@@ -196,6 +209,9 @@ func (tt *TempoTracker) ProcessHop(feat clock.Features) clock.Clock {
 				}
 
 				pos := tt.beatInBar
+				if tt.beatPhase > 0.5 {
+					pos = (pos + 1) % 4 // onset belongs to the upcoming beat slot
+				}
 				tt.barWeights[pos] = tt.barWeights[pos]*0.9 + feat.Kick*1.0 + chromaDiff*0.5
 			}
 		}
@@ -206,7 +222,7 @@ func (tt *TempoTracker) ProcessHop(feat clock.Features) clock.Clock {
 	if pllConf < 0 {
 		pllConf = 0
 	}
-	confidence := tt.tempoConf * 0.6 + pllConf * 0.4
+	confidence := tt.tempoConf*0.6 + pllConf*0.4
 	if confidence > 1.0 {
 		confidence = 1.0
 	}
@@ -320,6 +336,16 @@ func (tt *TempoTracker) estimateTempo() {
 	}
 	tt.tempoConf = sharpness
 
+	// First lock: nothing to protect yet, so take the estimate straight away. The
+	// hysteresis below only guards against flips after a tempo has been established.
+	if !tt.tempoLocked && sharpness > 0.3 {
+		tt.tempoLocked = true
+		tt.currentBPM = bestBPM
+		tt.periodSec = 60.0 / float64(bestBPM)
+		tt.candidateHops = 0
+		return
+	}
+
 	// Hysteresis: new candidate must win by >10% for at least 2.0 seconds (~375 hops)
 	currentPeriod := 60.0 / float64(tt.currentBPM)
 	currentLag := int(math.Round(currentPeriod * tt.hopRate))
@@ -331,6 +357,18 @@ func (tt *TempoTracker) estimateTempo() {
 			r2 = tt.autocorr(startIdx, N, currentLag*2)
 		}
 		currentScore = (r1 + 0.5*r2) * float32(math.Exp(-math.Pow(math.Log(float64(tt.currentBPM)/124.0), 2)/(2.0*0.35*0.35)))
+	}
+
+	// Same tempo basin (within 2.5%): the integer-lag autocorrelation is too coarse to
+	// beat the PLL, so only nudge the period gently. Hard-resetting here would destroy
+	// the phase lock the PLL has built up.
+	relDiff := math.Abs(float64(bestBPM)-float64(tt.currentBPM)) / float64(tt.currentBPM)
+	if relDiff < 0.025 {
+		tt.candidateHops = 0
+		bestPeriod := 60.0 / float64(bestBPM)
+		tt.periodSec += 0.05 * (bestPeriod - tt.periodSec)
+		tt.currentBPM = float32(60.0 / tt.periodSec)
+		return
 	}
 
 	if bestScore > currentScore*1.10 {

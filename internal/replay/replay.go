@@ -107,12 +107,12 @@ type AnalysisResult struct {
 
 // BeatEvent represents one detected beat with timestamp.
 type BeatEvent struct {
-	Timestamp   time.Duration
-	BPM         float32
-	Beat        int64
-	Bar         int
-	BeatInBar   int
-	Confidence  float32
+	Timestamp  time.Duration
+	BPM        float32
+	Beat       int64
+	Bar        int
+	BeatInBar  int
+	Confidence float32
 }
 
 // AnalyzeTrack processes an entire WAV file as fast as possible, returning stats

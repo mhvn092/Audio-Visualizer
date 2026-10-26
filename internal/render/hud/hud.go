@@ -16,14 +16,14 @@ import (
 
 // MetricsHUD renders performance and audio intelligence diagnostics toggled via F3.
 type MetricsHUD struct {
-	visible   bool
+	visible    bool
 	frameTimes [120]float64
-	frameIdx  int
-	lastFrame time.Time
-	sortBuf   [120]float64
-	p50       float64
-	p99       float64
-	lastPcalc time.Time
+	frameIdx   int
+	lastFrame  time.Time
+	sortBuf    [120]float64
+	p50        float64
+	p99        float64
+	lastPcalc  time.Time
 }
 
 // NewMetricsHUD initializes the metrics HUD.
