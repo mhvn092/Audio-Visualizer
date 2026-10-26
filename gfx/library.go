@@ -6,6 +6,7 @@ import (
 	"image/color"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,7 +152,16 @@ func (tl *TextureLibrary) GetResizedTexture(idx int, targetW, targetH int) *ebit
 
 	dst := ebiten.NewImage(targetW, targetH)
 	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(float64(targetW)/float64(sw), float64(targetH)/float64(sh))
+
+	// D8: cover-fit the art into the target instead of stretching (keep aspect; crop to fill)
+	scale := math.Max(float64(targetW)/float64(sw), float64(targetH)/float64(sh))
+	scaledW := float64(sw) * scale
+	scaledH := float64(sh) * scale
+	offsetX := (float64(targetW) - scaledW) / 2.0
+	offsetY := (float64(targetH) - scaledH) / 2.0
+
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(offsetX, offsetY)
 	op.Filter = ebiten.FilterLinear
 	dst.DrawImage(src, op)
 

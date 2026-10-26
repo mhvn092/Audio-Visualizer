@@ -10,6 +10,11 @@ type PostPipeline struct {
 	offscreenBuffer *ebiten.Image
 	shaderWatcher   *ShaderWatcher
 	enabled         bool
+
+	// Preallocated buffers to achieve 0 allocations per frame in Draw()
+	uniforms    map[string]any
+	screenSize  []float32
+	drawOptions ebiten.DrawRectShaderOptions
 }
 
 func NewPostPipeline(fallbackSrc []byte) (*PostPipeline, error) {
@@ -24,6 +29,8 @@ func NewPostPipeline(fallbackSrc []byte) (*PostPipeline, error) {
 	return &PostPipeline{
 		shaderWatcher: watcher,
 		enabled:       true,
+		uniforms:      make(map[string]any, 8),
+		screenSize:    make([]float32, 2),
 	}, nil
 }
 
@@ -51,19 +58,22 @@ func (pp *PostPipeline) Render(screen *ebiten.Image, renderScene func(target *eb
 		return
 	}
 
-	op := &ebiten.DrawRectShaderOptions{}
-	op.Images[0] = pp.offscreenBuffer
-	op.Uniforms = map[string]any{
-		"ScreenSize":       []float32{float32(w), float32(h)},
-		"Bass":             uniforms["Bass"],
-		"Mid":              uniforms["Mid"],
-		"Treble":           uniforms["Treble"],
-		"Onset":            uniforms["Onset"],
-		"BloomIntensity":   float32(1.2),
-		"AberrationAmount": float32(1.0),
-	}
+	// Reuse preallocated uniforms and slices
+	pp.screenSize[0] = float32(w)
+	pp.screenSize[1] = float32(h)
 
-	screen.DrawRectShader(w, h, shader, op)
+	pp.uniforms["ScreenSize"] = pp.screenSize
+	pp.uniforms["Bass"] = uniforms["Bass"]
+	pp.uniforms["Mid"] = uniforms["Mid"]
+	pp.uniforms["Treble"] = uniforms["Treble"]
+	pp.uniforms["Onset"] = uniforms["Onset"]
+	pp.uniforms["BloomIntensity"] = float32(1.2)
+	pp.uniforms["AberrationAmount"] = float32(1.0)
+
+	pp.drawOptions.Images[0] = pp.offscreenBuffer
+	pp.drawOptions.Uniforms = pp.uniforms
+
+	screen.DrawRectShader(w, h, shader, &pp.drawOptions)
 }
 
 func (pp *PostPipeline) Stop() {
