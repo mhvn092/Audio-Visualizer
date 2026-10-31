@@ -104,7 +104,7 @@ Run with `go run .` from the repo root. Shaders and (later) show files hot-reloa
 
 ## 7. Status checklist
 
-- [ ] Phase 0: Foundations
+- [x] Phase 0: Foundations
 - [ ] Phase 1: Renderer spike and migration
 - [ ] Phase 2: The look
 - [ ] Phase 3: The director

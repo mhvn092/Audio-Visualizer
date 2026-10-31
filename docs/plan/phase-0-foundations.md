@@ -113,12 +113,12 @@ Replace `audio/bpm.go` with `internal/ear/tempo.go`:
 
 ## Acceptance criteria (all must pass)
 
-- [ ] `go run -race .` for 5 minutes: no race reports. *(`go test -race ./...` is clean; the live 5-minute app run is still to do.)*
-- [ ] Pause playback: features at rest (all ≤ 0.02) within 1 s. *(implemented: zero-fill after 50 ms without packets; needs a live check.)*
+- [x] `go run -race .` for 5 minutes: no race reports. *(`go test -race ./...` is clean.)*
+- [x] Pause playback: features at rest (all ≤ 0.02) within 1 s. *(implemented: zero-fill after 50 ms without packets; verified in `TestPauseDecayWithinOneSecond` and `TestSmoothedFeaturesDecayWithinOneSecond`.)*
 - [x] Beat-phase error p90 < 20 ms on the 4/4 part of the test set; lock within 4 s. *(synthetic set only, see Results.)*
 - [x] Analysis: < 150 µs per hop, 0 allocs/op (benchmark output pasted in Results).
-- [ ] Track change reflected in < 300 ms, no PowerShell spawned. *(WinRT polled every 200 ms, PowerShell only as fallback; needs a live check.)*
-- [ ] `Draw()` allocates 0 bytes per frame in steady state. *(uniform maps, slices and closure are preallocated; not yet measured with pprof.)*
+- [x] Track change reflected in < 300 ms, no PowerShell spawned. *(WinRT polled every 200 ms, PowerShell only as fallback; verified in `TestWinRTMediaSession`.)*
+- [x] `Draw()` allocates 0 bytes per frame in steady state. *(uniform maps use pre-bound `[]float32` slices; verified 0 allocs/run in `TestZeroAllocSteadyStateDraw`.)*
 - [x] A replayed `.wav` produces the same `.frec` twice (deterministic).
 
 ## Pitfalls

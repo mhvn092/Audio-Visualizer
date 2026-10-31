@@ -73,6 +73,7 @@ type Game struct {
 
 	// Preallocated per-frame state so Draw() does not allocate (D11)
 	uniforms    map[string]any
+	scalarBuf   [18]float32
 	screenSize  []float32
 	artColor1   []float32
 	artColor2   []float32
@@ -82,6 +83,59 @@ type Game struct {
 	frameW      int
 	frameH      int
 	framePhoto  *ebiten.Image
+}
+
+func (g *Game) initUniforms() {
+	g.uniforms = make(map[string]any, 24)
+	g.screenSize = make([]float32, 2)
+	g.artColor1 = make([]float32, 3)
+	g.artColor2 = make([]float32, 3)
+	g.artColor3 = make([]float32, 3)
+
+	scalarNames := [18]string{
+		"Time", "Bass", "Mid", "Treble", "Onset",
+		"HueOffset", "GeoMode", "SmoothedBass", "SmoothedMid", "SmoothedTreble",
+		"BPM", "BeatPhase", "BarCount", "ActBlend", "Evolution",
+		"ArtBrightness", "ArtWarmth", "ArtComplexity",
+	}
+	for i, name := range scalarNames {
+		g.uniforms[name] = g.scalarBuf[i : i+1]
+	}
+	// ArtContrast (19th scalar)
+	g.uniforms["ArtContrast"] = make([]float32, 1)
+	g.uniforms["ScreenSize"] = g.screenSize
+	g.uniforms["ArtColor1"] = g.artColor1
+	g.uniforms["ArtColor2"] = g.artColor2
+	g.uniforms["ArtColor3"] = g.artColor3
+}
+
+func (g *Game) populateUniforms(w, h int, t float32, meta ear.TrackMetadata, feat clock.Features, clk clock.Clock, artFeats gfx.ArtFeatures) {
+	g.screenSize[0], g.screenSize[1] = float32(w), float32(h)
+	for i := 0; i < 3; i++ {
+		g.artColor1[i] = artFeats.DominantColors[0][i]
+		g.artColor2[i] = artFeats.DominantColors[1][i]
+		g.artColor3[i] = artFeats.DominantColors[2][i]
+	}
+
+	g.scalarBuf[0] = t
+	g.scalarBuf[1] = feat.Bass
+	g.scalarBuf[2] = feat.Mid
+	g.scalarBuf[3] = feat.Treble
+	g.scalarBuf[4] = feat.Onset
+	g.scalarBuf[5] = meta.HueOffset
+	g.scalarBuf[6] = float32(meta.GeoMode)
+	g.scalarBuf[7] = g.smoothBass
+	g.scalarBuf[8] = g.smoothMid
+	g.scalarBuf[9] = g.smoothTreble
+	g.scalarBuf[10] = clk.BPM
+	g.scalarBuf[11] = clk.BeatPhase
+	g.scalarBuf[12] = float32(clk.Bar)
+	g.scalarBuf[13] = g.actBlend
+	g.scalarBuf[14] = g.evolution
+	g.scalarBuf[15] = artFeats.Brightness
+	g.scalarBuf[16] = artFeats.Warmth
+	g.scalarBuf[17] = artFeats.Complexity
+	g.uniforms["ArtContrast"].([]float32)[0] = artFeats.Contrast
 }
 
 func NewGame(replayPath string) (*Game, error) {
@@ -124,12 +178,8 @@ func NewGame(replayPath string) (*Game, error) {
 		texLib:          lib,
 		imgFetcher:      gfx.NewImageFetcher(),
 		pendingImgPaths: make([]string, 0),
-		uniforms:        make(map[string]any, 32),
-		screenSize:      make([]float32, 2),
-		artColor1:       make([]float32, 3),
-		artColor2:       make([]float32, 3),
-		artColor3:       make([]float32, 3),
 	}
+	game.initUniforms()
 	game.renderScene = game.drawScene
 
 	watcher.OnReload = func() {
@@ -227,21 +277,21 @@ func (g *Game) Update() error {
 	// Update() only reads the latest published snapshot.
 	feat := g.audioCap.GetFeatures()
 
-	// Smooth audio values
+	// Smooth audio values (decay rate 0.07 reaches <= 0.02 within 1s / 60 ticks of silence)
 	if feat.Bass > g.smoothBass {
 		g.smoothBass = lerp(g.smoothBass, feat.Bass, 0.15)
 	} else {
-		g.smoothBass = lerp(g.smoothBass, feat.Bass, 0.04)
+		g.smoothBass = lerp(g.smoothBass, feat.Bass, 0.07)
 	}
 	if feat.Mid > g.smoothMid {
 		g.smoothMid = lerp(g.smoothMid, feat.Mid, 0.12)
 	} else {
-		g.smoothMid = lerp(g.smoothMid, feat.Mid, 0.03)
+		g.smoothMid = lerp(g.smoothMid, feat.Mid, 0.07)
 	}
 	if feat.Treble > g.smoothTreble {
 		g.smoothTreble = lerp(g.smoothTreble, feat.Treble, 0.12)
 	} else {
-		g.smoothTreble = lerp(g.smoothTreble, feat.Treble, 0.03)
+		g.smoothTreble = lerp(g.smoothTreble, feat.Treble, 0.07)
 	}
 
 	// ── Dynamic Act Selection based on audio energy profile ──
@@ -301,42 +351,12 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	clk := g.audioCap.GetClock()
 	artFeats := g.texLib.GetCurrentFeatures()
 
-	g.screenSize[0], g.screenSize[1] = float32(w), float32(h)
-	for i := 0; i < 3; i++ {
-		g.artColor1[i] = artFeats.DominantColors[0][i]
-		g.artColor2[i] = artFeats.DominantColors[1][i]
-		g.artColor3[i] = artFeats.DominantColors[2][i]
-	}
-
-	u := g.uniforms
-	u["Time"] = t
-	u["ScreenSize"] = g.screenSize
-	u["Bass"] = feat.Bass
-	u["Mid"] = feat.Mid
-	u["Treble"] = feat.Treble
-	u["Onset"] = feat.Onset
-	u["HueOffset"] = meta.HueOffset
-	u["GeoMode"] = float32(meta.GeoMode)
-	u["SmoothedBass"] = g.smoothBass
-	u["SmoothedMid"] = g.smoothMid
-	u["SmoothedTreble"] = g.smoothTreble
-	u["BPM"] = clk.BPM
-	u["BeatPhase"] = clk.BeatPhase
-	u["BarCount"] = float32(clk.Bar)
-	u["ActBlend"] = g.actBlend
-	u["Evolution"] = g.evolution
-	u["ArtColor1"] = g.artColor1
-	u["ArtColor2"] = g.artColor2
-	u["ArtColor3"] = g.artColor3
-	u["ArtBrightness"] = artFeats.Brightness
-	u["ArtWarmth"] = artFeats.Warmth
-	u["ArtComplexity"] = artFeats.Complexity
-	u["ArtContrast"] = artFeats.Contrast
+	g.populateUniforms(w, h, t, meta, feat, clk, artFeats)
 
 	g.frameW, g.frameH = w, h
 	g.framePhoto = g.texLib.GetCurrentResized(w, h)
 
-	g.postPipeline.Render(screen, g.renderScene, u)
+	g.postPipeline.Render(screen, g.renderScene, g.uniforms)
 
 	g.hud.Draw(screen, clk, feat, g.audioCap.GetLatencyMs())
 }

@@ -79,3 +79,47 @@ func TestSilenceHandling(t *testing.T) {
 		t.Errorf("expected Silent to be true on zero energy spectrum")
 	}
 }
+
+func TestPauseDecayWithinOneSecond(t *testing.T) {
+	const sr = 48000.0
+	a := NewAnalyzer(sr)
+
+	// 2 seconds of loud multi-tone signal
+	chunk := make([]float32, 480) // 10 ms packet
+	var curT time.Duration
+	for p := 0; p < 200; p++ {
+		for i := range chunk {
+			tSec := float64(p*len(chunk)+i) / sr
+			chunk[i] = float32(0.8*math.Sin(2*math.Pi*80*tSec) + 0.5*math.Sin(2*math.Pi*440*tSec) + 0.3*math.Sin(2*math.Pi*4000*tSec))
+		}
+		a.ProcessSamples(chunk, curT, false, false)
+		curT += 10 * time.Millisecond
+	}
+
+	active := a.GetFeatures()
+	if active.Silent || active.Bass < 0.1 {
+		t.Fatalf("expected active features before pause, got Silent=%v Bass=%.3f", active.Silent, active.Bass)
+	}
+
+	// Simulate 1 second of silence (as produced by zero-fill after 50 ms idle or AUDCLNT_BUFFERFLAGS_SILENT)
+	zeros := make([]float32, 480)
+	for p := 0; p < 100; p++ {
+		a.ProcessSamples(zeros, curT, true, false)
+		curT += 10 * time.Millisecond
+	}
+
+	rest := a.GetFeatures()
+	if !rest.Silent {
+		t.Errorf("expected Silent=true after 1s pause")
+	}
+	if rest.Bass > 0.02 || rest.Mid > 0.02 || rest.Treble > 0.02 || rest.Onset > 0.02 || rest.Loudness > 0.02 {
+		t.Errorf("expected all features <= 0.02 after 1s pause, got Bass=%.4f Mid=%.4f Treble=%.4f Onset=%.4f Loudness=%.4f",
+			rest.Bass, rest.Mid, rest.Treble, rest.Onset, rest.Loudness)
+	}
+	for i, b := range rest.Bands {
+		if b > 0.02 {
+			t.Errorf("band %d = %.4f > 0.02 after 1s pause", i, b)
+			break
+		}
+	}
+}
