@@ -1,7 +1,7 @@
 package main
 
 import (
-	_ "embed"
+	"context"
 	"flag"
 	"fmt"
 	"log"
@@ -13,18 +13,12 @@ import (
 	"visualizer/gfx"
 	"visualizer/internal/clock"
 	"visualizer/internal/ear"
+	"visualizer/internal/render"
+	ebitenrender "visualizer/internal/render/ebiten"
 	"visualizer/internal/render/hud"
+	wgpurender "visualizer/internal/render/wgpu"
 	"visualizer/internal/replay"
-
-	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
-
-//go:embed shaders/visualizer.kage
-var visualizerShaderSrc []byte
-
-//go:embed shaders/postprocess.kage
-var postprocessShaderSrc []byte
 
 // audioSource is satisfied by both live WASAPI capture and file replay.
 type audioSource interface {
@@ -36,22 +30,22 @@ type audioSource interface {
 }
 
 type Game struct {
-	shaderWatcher *gfx.ShaderWatcher
-	postPipeline  *gfx.PostPipeline
-	audioCap      audioSource
-	metaReader    *ear.MetadataReader
-	imgFetcher    *gfx.ImageFetcher
-	texLib        *gfx.TextureLibrary
-	hud           *hud.MetricsHUD
-	startTime     time.Time
-	tickCount     int
-	beatCooldown  int
-	paused        bool
+	renderer   render.Renderer
+	audioCap   audioSource
+	metaReader *ear.MetadataReader
+	imgFetcher *gfx.ImageFetcher
+	texLib     *gfx.TextureLibrary
+	hud        *hud.MetricsHUD
+	startTime  time.Time
+	lastStep   time.Time
+	tickCount  uint64
+	beatCool   int
+	paused     bool
 
 	pendingImgMu    sync.Mutex
 	pendingImgPaths []string
 
-	// Written from the shader-watcher goroutine, read on the render thread.
+	// Written when WGSL hot-reload fires, read on the render thread.
 	reloadNoticeUntil atomic.Int64 // unix nanoseconds
 
 	// Smoothed audio values
@@ -59,30 +53,31 @@ type Game struct {
 	smoothMid    float32
 	smoothTreble float32
 
-	// Dynamic act selection driven by audio energy profile
-	// 0.0 = Monolith (bass-heavy), 1.0 = Organism (mid/melodic), 2.0 = Constellation (treble/busy)
-	actBlend float32
+	// Continuous act energy blend + discrete active world (Task 6: never blend SDFs)
+	actBlend        float32
+	activeAct       render.WorldID
+	prevAct         render.WorldID
+	transitionProg  float32
+	transitionKind  render.TransitionKind
+	lastArtIdx      int
+	lastStats       render.Stats
 
-	// Running energy accumulators for act selection (longer time window)
+	// Running energy accumulators for act selection
 	energyBassAvg   float32
 	energyMidAvg    float32
 	energyTrebleAvg float32
 
-	// Cumulative audio energy — evolves continuously so shapes at min 5 ≠ min 30
+	// Cumulative audio energy — evolves continuously so shapes at min 5 != min 30
 	evolution float32
 
 	// Preallocated per-frame state so Draw() does not allocate (D11)
-	uniforms    map[string]any
-	scalarBuf   [18]float32
-	screenSize  []float32
-	artColor1   []float32
-	artColor2   []float32
-	artColor3   []float32
-	drawOpts    ebiten.DrawRectShaderOptions
-	renderScene func(target *ebiten.Image)
-	frameW      int
-	frameH      int
-	framePhoto  *ebiten.Image
+	frame      render.Frame
+	uniforms   map[string]any
+	scalarBuf  [18]float32
+	screenSize []float32
+	artColor1  []float32
+	artColor2  []float32
+	artColor3  []float32
 }
 
 func (g *Game) initUniforms() {
@@ -101,7 +96,6 @@ func (g *Game) initUniforms() {
 	for i, name := range scalarNames {
 		g.uniforms[name] = g.scalarBuf[i : i+1]
 	}
-	// ArtContrast (19th scalar)
 	g.uniforms["ArtContrast"] = make([]float32, 1)
 	g.uniforms["ScreenSize"] = g.screenSize
 	g.uniforms["ArtColor1"] = g.artColor1
@@ -138,17 +132,31 @@ func (g *Game) populateUniforms(w, h int, t float32, meta ear.TrackMetadata, fea
 	g.uniforms["ArtContrast"].([]float32)[0] = artFeats.Contrast
 }
 
-func NewGame(replayPath string) (*Game, error) {
-	watcher, err := gfx.NewShaderWatcher("shaders/visualizer.kage", visualizerShaderSrc)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize shader watcher: %w", err)
+// populateFrame fills the preallocated render.Frame with zero heap allocations.
+func (g *Game) populateFrame(t, dt float32, meta ear.TrackMetadata, feat clock.Features, clk clock.Clock, artFeats gfx.ArtFeatures) {
+	g.frame.Time = t
+	g.frame.DT = dt
+	g.frame.FrameIndex = g.tickCount
+	g.frame.Features = feat
+	g.frame.Clock = clk
+	g.frame.SmoothBass = g.smoothBass
+	g.frame.SmoothMid = g.smoothMid
+	g.frame.SmoothTreble = g.smoothTreble
+	g.frame.ActiveAct = g.activeAct
+	g.frame.PrevAct = g.prevAct
+	g.frame.TransitionProgress = g.transitionProg
+	g.frame.TransitionKind = g.transitionKind
+	g.frame.ActBlend = g.actBlend
+	g.frame.Evolution = g.evolution
+	g.frame.HueOffset = meta.HueOffset
+	g.frame.GeoMode = meta.GeoMode
+	g.frame.ArtFeatures = artFeats
+	if g.hud != nil {
+		g.frame.ShowHUD = g.hud.IsVisible()
 	}
+}
 
-	postPipe, err := gfx.NewPostPipeline(postprocessShaderSrc)
-	if err != nil {
-		log.Printf("Warning: post pipeline init: %v", err)
-	}
-
+func NewGame(r render.Renderer, replayPath string) (*Game, error) {
 	var src audioSource
 	if replayPath != "" {
 		wav, err := replay.ReadWAVFile(replayPath)
@@ -169,27 +177,33 @@ func NewGame(replayPath string) (*Game, error) {
 		return nil, fmt.Errorf("failed to load textures: %w", err)
 	}
 
+	now := time.Now()
 	game := &Game{
-		shaderWatcher:   watcher,
-		postPipeline:    postPipe,
+		renderer:        r,
 		audioCap:        src,
 		hud:             hud.NewMetricsHUD(),
-		startTime:       time.Now(),
+		startTime:       now,
+		lastStep:        now,
 		texLib:          lib,
 		imgFetcher:      gfx.NewImageFetcher(),
 		pendingImgPaths: make([]string, 0),
+		activeAct:       render.WorldMonolith,
+		prevAct:         render.WorldMonolith,
+		transitionProg:  1.0,
+		lastArtIdx:      -1,
 	}
 	game.initUniforms()
-	game.renderScene = game.drawScene
 
-	watcher.OnReload = func() {
-		game.reloadNoticeUntil.Store(time.Now().Add(2500 * time.Millisecond).UnixNano())
+	if r != nil {
+		if img := lib.GetCurrentImage(); img != nil {
+			_ = r.Load(context.Background(), render.AssetRef{
+				Key:   lib.GetCurrentName(),
+				Image: img,
+			})
+			game.lastArtIdx = lib.Current
+		}
 	}
-	watcher.Start()
 
-	// The callback runs on the metadata goroutine: it must not touch Game fields
-	// that the render thread reads (D3). Track metadata itself is published atomically
-	// by the MetadataReader and read via GetCurrent().
 	metaReader := ear.NewMetadataReader(func(meta ear.TrackMetadata) {
 		if meta.FullTrack != "" {
 			game.imgFetcher.FetchTrackArtwork(meta, func(imgPath string) {
@@ -206,31 +220,53 @@ func NewGame(replayPath string) (*Game, error) {
 }
 
 func (g *Game) updateWindowTitle() {
+	if g.renderer == nil {
+		return
+	}
 	clk := g.audioCap.GetClock()
 	meta := g.metaReader.GetCurrent()
-	actNames := []string{"Monolith", "Organism", "Constellation"}
-	actIdx := int(g.actBlend) % 3
+	actName := g.activeAct.String()
 
-	titleStr := fmt.Sprintf("Audio-Visualizer (%.0f BPM — %s)", clk.BPM, actNames[actIdx])
+	titleStr := fmt.Sprintf("Audio-Visualizer (%.0f BPM — %s)", clk.BPM, actName)
 	if meta.FullTrack != "" {
-		titleStr = fmt.Sprintf("▶ %s (%.0f BPM — %s)", meta.FullTrack, clk.BPM, actNames[actIdx])
+		titleStr = fmt.Sprintf("▶ %s (%.0f BPM — %s)", meta.FullTrack, clk.BPM, actName)
+	}
+	if g.hud.IsVisible() {
+		titleStr += " " + g.hud.FormatSummary(g.lastStats, clk, g.audioCap.GetLatencyMs())
 	}
 	if time.Now().UnixNano() < g.reloadNoticeUntil.Load() {
-		titleStr += " [🔥 SHADER HOT-RELOADED]"
+		titleStr += " [🔥 WGSL HOT-RELOADED]"
 	}
-	ebiten.SetWindowTitle(titleStr)
+	g.renderer.SetWindowTitle(titleStr)
 }
 
 func lerp(current, target, speed float32) float32 {
 	return current + (target-current)*speed
 }
 
-func (g *Game) Update() error {
-	g.hud.Update()
+func (g *Game) triggerTransition(kind render.TransitionKind) {
+	g.transitionKind = kind
+	g.transitionProg = 0.0
+}
 
-	if g.tickCount%30 == 0 || g.reloadNoticeUntil.Load() != 0 {
-		g.updateWindowTitle()
+func (g *Game) syncCurrentArtwork() {
+	if g.renderer == nil || g.texLib == nil {
+		return
 	}
+	if g.texLib.Current != g.lastArtIdx {
+		g.lastArtIdx = g.texLib.Current
+		if img := g.texLib.GetCurrentImage(); img != nil {
+			_ = g.renderer.Load(context.Background(), render.AssetRef{
+				Key:   g.texLib.GetCurrentName(),
+				Image: img,
+			})
+		}
+	}
+}
+
+// Step advances simulation state by one frame and processes input events.
+func (g *Game) Step(in render.InputEvents, dt float32) {
+	g.hud.Update()
 
 	// Process downloaded artwork on main thread
 	g.pendingImgMu.Lock()
@@ -240,8 +276,9 @@ func (g *Game) Update() error {
 		g.pendingImgMu.Unlock()
 
 		for _, path := range pathsToProcess {
-			if eimg, feats, err := gfx.LoadSingleImageWithAnalysis(path); err == nil {
-				g.texLib.AddTextureWithFeatures(eimg, feats, path)
+			if img, feats, err := gfx.LoadArtworkImageAndAnalyze(path); err == nil {
+				g.texLib.AddArtworkWithFeatures(img, feats, path)
+				g.syncCurrentArtwork()
 				log.Printf("Embedded artwork for track: %s (Brightness: %.2f, Warmth: %.2f, Complexity: %.2f)", path, feats.Brightness, feats.Warmth, feats.Complexity)
 			}
 		}
@@ -249,32 +286,36 @@ func (g *Game) Update() error {
 		g.pendingImgMu.Unlock()
 	}
 
-	if inpututil.IsKeyJustPressed(ebiten.KeyF11) {
-		ebiten.SetFullscreen(!ebiten.IsFullscreen())
-	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyF3) {
+	if in.ToggleHUD {
 		g.hud.Toggle()
+		g.updateWindowTitle()
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyRight) {
+	if in.NextArtwork {
 		g.texLib.SwitchOnBeat()
+		g.syncCurrentArtwork()
+		g.triggerTransition(render.TransitionGlitchCut)
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyLeft) {
-		if len(g.texLib.Textures) > 0 {
-			g.texLib.Current = (g.texLib.Current - 1 + len(g.texLib.Textures)) % len(g.texLib.Textures)
-			g.texLib.Next = (g.texLib.Current + 1) % len(g.texLib.Textures)
-		}
+	if in.PrevArtwork {
+		g.texLib.SwitchPrev()
+		g.syncCurrentArtwork()
+		g.triggerTransition(render.TransitionCrossfade)
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyP) {
+	if in.TogglePause {
 		g.paused = !g.paused
 	}
 	if g.paused {
-		return nil
+		return
 	}
 
 	g.tickCount++
 
-	// Beat tracking now runs inside the audio goroutine on every hop (D1, D5);
-	// Update() only reads the latest published snapshot.
+	if g.transitionProg < 1.0 {
+		g.transitionProg += dt * 2.5
+		if g.transitionProg > 1.0 {
+			g.transitionProg = 1.0
+		}
+	}
+
 	feat := g.audioCap.GetFeatures()
 
 	// Smooth audio values (decay rate 0.07 reaches <= 0.02 within 1s / 60 ticks of silence)
@@ -294,8 +335,8 @@ func (g *Game) Update() error {
 		g.smoothTreble = lerp(g.smoothTreble, feat.Treble, 0.07)
 	}
 
-	// ── Dynamic Act Selection based on audio energy profile ──
-	decay := float32(0.005) // Very slow — takes several seconds to shift acts
+	// Dynamic Act Selection based on audio energy profile
+	decay := float32(0.005)
 	g.energyBassAvg = g.energyBassAvg*(1.0-decay) + g.smoothBass*decay
 	g.energyMidAvg = g.energyMidAvg*(1.0-decay) + g.smoothMid*decay
 	g.energyTrebleAvg = g.energyTrebleAvg*(1.0-decay) + g.smoothTreble*decay
@@ -305,84 +346,125 @@ func (g *Game) Update() error {
 	midRatio := g.energyMidAvg / total
 	trebleRatio := g.energyTrebleAvg / total
 
-	// Bass-dominant → 0 (Monolith), Mid-dominant → 1 (Organism), Treble-dominant → 2 (Constellation)
 	targetAct := float32(0.0)*bassRatio + float32(1.0)*midRatio + float32(2.0)*trebleRatio
 
-	// Artwork complexity bias: simple covers nudge toward Monolith, complex covers toward Constellation
 	artFeats := g.texLib.GetCurrentFeatures()
 	artBias := (artFeats.Complexity - 0.4) * 0.4
 	targetAct = float32(math.Max(0, math.Min(2.0, float64(targetAct+artBias))))
 
-	g.actBlend = lerp(g.actBlend, targetAct, 0.008) // Very slow transition
+	g.actBlend = lerp(g.actBlend, targetAct, 0.008)
 
-	// Evolution: cumulative energy that grows continuously over the set
+	// Discrete active act with hysteresis so we never blend two SDFs (Task 6)
+	nextAct := render.WorldID(int(math.Round(float64(g.actBlend))))
+	if nextAct < render.WorldMonolith {
+		nextAct = render.WorldMonolith
+	} else if nextAct > render.WorldConstellation {
+		nextAct = render.WorldConstellation
+	}
+	if nextAct != g.activeAct && g.transitionProg >= 1.0 {
+		_ = g.renderer.Prewarm(nextAct)
+		g.prevAct = g.activeAct
+		g.activeAct = nextAct
+		g.triggerTransition(render.TransitionCrossfade)
+	}
+
 	g.evolution += (g.smoothBass + g.smoothMid + g.smoothTreble) * 0.0003
 
-	if g.beatCooldown > 0 {
-		g.beatCooldown--
+	if g.beatCool > 0 {
+		g.beatCool--
 	} else if feat.Onset > 0.78 {
 		g.texLib.SwitchOnBeat()
-		g.beatCooldown = 50
+		g.syncCurrentArtwork()
+		g.triggerTransition(render.TransitionFlash)
+		g.beatCool = 50
 	}
-	return nil
-}
 
-// drawScene renders the main visualizer shader into target. It is stored once as a
-// method value (g.renderScene) so no closure is allocated per frame.
-func (g *Game) drawScene(target *ebiten.Image) {
-	g.drawOpts.Images[0] = g.framePhoto
-	g.drawOpts.Images[1] = g.framePhoto
-	g.drawOpts.Uniforms = g.uniforms
-	target.DrawRectShader(g.frameW, g.frameH, g.shaderWatcher.GetShader(), &g.drawOpts)
-}
-
-func (g *Game) Draw(screen *ebiten.Image) {
-	w, h := screen.Bounds().Dx(), screen.Bounds().Dy()
-
-	meta := g.metaReader.GetCurrent()
-	elapsed := float32(time.Since(g.startTime).Seconds())
-	speed := meta.Speed
-	if speed < 0.1 {
-		speed = 1.0
+	if g.tickCount%30 == 0 || g.reloadNoticeUntil.Load() != 0 {
+		g.updateWindowTitle()
 	}
-	t := elapsed * speed
-
-	feat := g.audioCap.GetFeatures()
-	clk := g.audioCap.GetClock()
-	artFeats := g.texLib.GetCurrentFeatures()
-
-	g.populateUniforms(w, h, t, meta, feat, clk, artFeats)
-
-	g.frameW, g.frameH = w, h
-	g.framePhoto = g.texLib.GetCurrentResized(w, h)
-
-	g.postPipeline.Render(screen, g.renderScene, g.uniforms)
-
-	g.hud.Draw(screen, clk, feat, g.audioCap.GetLatencyMs())
 }
 
-func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
-	return outsideWidth, outsideHeight
+func (g *Game) Run() error {
+	for {
+		now := time.Now()
+		dt := float32(now.Sub(g.lastStep).Seconds())
+		if dt <= 0 || dt > 0.25 {
+			dt = 1.0 / 60.0
+		}
+		g.lastStep = now
+
+		in := g.renderer.PollInput()
+		if in.Quit {
+			return nil
+		}
+
+		g.Step(in, dt)
+
+		meta := g.metaReader.GetCurrent()
+		elapsed := float32(now.Sub(g.startTime).Seconds())
+		speed := meta.Speed
+		if speed < 0.1 {
+			speed = 1.0
+		}
+		t := elapsed * speed
+
+		feat := g.audioCap.GetFeatures()
+		clk := g.audioCap.GetClock()
+		artFeats := g.texLib.GetCurrentFeatures()
+
+		g.populateFrame(t, dt, meta, feat, clk, artFeats)
+
+		stats, err := g.renderer.Draw(&g.frame)
+		if err != nil {
+			return err
+		}
+		g.lastStats = stats
+		if stats.HotReloaded {
+			g.reloadNoticeUntil.Store(now.Add(2500 * time.Millisecond).UnixNano())
+			g.updateWindowTitle()
+		}
+	}
 }
 
 func main() {
+	rendererBackend := flag.String("renderer", "wgpu", "renderer backend: wgpu (default) or ebiten (requires -tags legacy)")
 	replayPath := flag.String("replay", "", "run visuals from a WAV file instead of loopback capture")
+	testPattern := flag.String("testpattern", "", "optional test pattern (e.g. 'ramp' for 0-5% gray ramp)")
+	qualityTier := flag.String("tier", "Auto", "quality tier: Auto, Low, Medium, High, Ultra")
+	vsync := flag.Bool("vsync", true, "enable vertical sync frame pacing")
 	flag.Parse()
 
-	ebiten.SetWindowSize(1280, 720)
-	ebiten.SetWindowTitle("Audio-Visualizer (3D Audio-Reactive GPU Engine)")
-	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	var r render.Renderer
+	switch *rendererBackend {
+	case "wgpu":
+		r = wgpurender.New()
+	case "ebiten":
+		r = ebitenrender.New()
+	default:
+		log.Fatalf("unknown -renderer=%q (want wgpu or ebiten)", *rendererBackend)
+	}
 
-	game, err := NewGame(*replayPath)
+	if err := r.Init(render.Config{
+		Width:       1280,
+		Height:      720,
+		Title:       "Audio-Visualizer (Colossus WebGPU HDR Engine)",
+		VSync:       *vsync,
+		QualityTier: *qualityTier,
+		TestPattern: *testPattern,
+		ShaderDir:   "shaders",
+	}); err != nil {
+		log.Fatal(err)
+	}
+	defer r.Close()
+
+	game, err := NewGame(r, *replayPath)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer game.audioCap.Stop()
 	defer game.metaReader.Stop()
-	defer game.shaderWatcher.Stop()
-	defer game.postPipeline.Stop()
 
-	if err := ebiten.RunGame(game); err != nil {
+	if err := game.Run(); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -19,9 +19,10 @@ func TestZeroAllocSteadyStateDraw(t *testing.T) {
 
 	allocs := testing.AllocsPerRun(1000, func() {
 		g.populateUniforms(1920, 1080, 12.34, meta, feat, clk, art)
+		g.populateFrame(12.34, 1.0/120.0, meta, feat, clk, art)
 	})
 	if allocs != 0 {
-		t.Fatalf("expected 0 allocations in populateUniforms, got %.2f allocs/run", allocs)
+		t.Fatalf("expected 0 allocations in populateUniforms/populateFrame, got %.2f allocs/run", allocs)
 	}
 }
 
