@@ -12,9 +12,10 @@ import (
 type WorldID int
 
 const (
-	WorldMonolith      WorldID = 0
-	WorldOrganism      WorldID = 1
-	WorldConstellation WorldID = 2
+	WorldMonolith       WorldID = 0
+	WorldOrganism       WorldID = 1
+	WorldConstellation  WorldID = 2
+	WorldChromeColossus WorldID = 3
 )
 
 func (w WorldID) String() string {
@@ -25,6 +26,8 @@ func (w WorldID) String() string {
 		return "Organism"
 	case WorldConstellation:
 		return "Constellation"
+	case WorldChromeColossus:
+		return "ChromeColossus"
 	default:
 		return "Monolith"
 	}
@@ -57,6 +60,8 @@ type Config struct {
 	Headless    bool
 	VSync       bool
 	ShaderDir   string
+	WorldPath   string // Path to world YAML config (default: "shows/worlds/chrome_colossus.yaml")
+	LookDevAddr string // Optional localhost address for -lookdev harness (e.g. "127.0.0.1:7777")
 }
 
 // Frame holds the immutable per-frame state passed from the main loop / director to the renderer.
@@ -69,8 +74,8 @@ type Frame struct {
 	SmoothBass         float32
 	SmoothMid          float32
 	SmoothTreble       float32
-	ActiveAct          WorldID        // Active SDF act (0=Monolith, 1=Organism, 2=Constellation)
-	PrevAct            WorldID        // Previous SDF act during screen-space transition
+	ActiveAct          WorldID        // Active world (0=Monolith, 1=Organism, 2=Constellation, 3=ChromeColossus)
+	PrevAct            WorldID        // Previous world during screen-space transition
 	TransitionProgress float32        // 0..1 (1.0 = transition complete, only ActiveAct rendered)
 	TransitionKind     TransitionKind // Screen-space transition style
 	ActBlend           float32        // Continuous act value (used by legacy Ebiten renderer)
@@ -82,6 +87,12 @@ type Frame struct {
 	LatencyMs          float64
 	ShowHUD            bool
 	TestPattern        string
+
+	// Phase 2 stage direction overrides (optional; empty = automatic bar/section choreography)
+	CameraShot   string  // "", "reveal", "crowd", "profile", "seam", "wide", "top"
+	LookOverride string  // "", "ice_white", "warm_amber", "laser_red"
+	PoseOverride string  // "", "monolith", "kneel", "reach", "hover", "shatter"
+	Dissolve     float32 // 0..1 hero disintegration amount
 }
 
 // Stats reports per-frame GPU/CPU timings and dynamic governor state.

@@ -57,6 +57,7 @@ type Game struct {
 	actBlend        float32
 	activeAct       render.WorldID
 	prevAct         render.WorldID
+	lockedWorld     *render.WorldID
 	transitionProg  float32
 	transitionKind  render.TransitionKind
 	lastArtIdx      int
@@ -361,6 +362,9 @@ func (g *Game) Step(in render.InputEvents, dt float32) {
 	} else if nextAct > render.WorldConstellation {
 		nextAct = render.WorldConstellation
 	}
+	if g.lockedWorld != nil {
+		nextAct = *g.lockedWorld
+	}
 	if nextAct != g.activeAct && g.transitionProg >= 1.0 {
 		_ = g.renderer.Prewarm(nextAct)
 		g.prevAct = g.activeAct
@@ -432,6 +436,10 @@ func main() {
 	testPattern := flag.String("testpattern", "", "optional test pattern (e.g. 'ramp' for 0-5% gray ramp)")
 	qualityTier := flag.String("tier", "Auto", "quality tier: Auto, Low, Medium, High, Ultra")
 	vsync := flag.Bool("vsync", true, "enable vertical sync frame pacing")
+	worldFlag := flag.String("world", "colossus", "active world: colossus (default), monolith, organism, constellation, or auto")
+	worldFile := flag.String("world-file", "shows/worlds/chrome_colossus.yaml", "path to world YAML file for look-dev and presets")
+	lookDev := flag.Bool("lookdev", false, "enable live look-dev web control panel on 127.0.0.1:7777")
+	lookDevAddr := flag.String("lookdev-addr", "", "custom listen address for live look-dev panel (e.g. 127.0.0.1:7777)")
 	flag.Parse()
 
 	var r render.Renderer
@@ -444,6 +452,11 @@ func main() {
 		log.Fatalf("unknown -renderer=%q (want wgpu or ebiten)", *rendererBackend)
 	}
 
+	ldAddr := *lookDevAddr
+	if *lookDev && ldAddr == "" {
+		ldAddr = "127.0.0.1:7777"
+	}
+
 	if err := r.Init(render.Config{
 		Width:       1280,
 		Height:      720,
@@ -452,14 +465,46 @@ func main() {
 		QualityTier: *qualityTier,
 		TestPattern: *testPattern,
 		ShaderDir:   "shaders",
+		WorldPath:   *worldFile,
+		LookDevAddr: ldAddr,
 	}); err != nil {
 		log.Fatal(err)
 	}
 	defer r.Close()
 
+	if wr, ok := r.(*wgpurender.WGPURenderer); ok && wr.LookDevAddr() != "" {
+		log.Printf("Look-dev control panel listening at http://%s (saving to %s)", wr.LookDevAddr(), *worldFile)
+	}
+
 	game, err := NewGame(r, *replayPath)
 	if err != nil {
 		log.Fatal(err)
+	}
+	switch *worldFlag {
+	case "colossus", "chrome_colossus":
+		w := render.WorldChromeColossus
+		game.lockedWorld = &w
+		game.activeAct = w
+		game.prevAct = w
+	case "monolith":
+		w := render.WorldMonolith
+		game.lockedWorld = &w
+		game.activeAct = w
+		game.prevAct = w
+	case "organism":
+		w := render.WorldOrganism
+		game.lockedWorld = &w
+		game.activeAct = w
+		game.prevAct = w
+	case "constellation":
+		w := render.WorldConstellation
+		game.lockedWorld = &w
+		game.activeAct = w
+		game.prevAct = w
+	case "auto":
+		// Automatic audio-driven cycling across the 3 SDF acts
+	default:
+		log.Fatalf("unknown -world=%q (want colossus, monolith, organism, constellation, or auto)", *worldFlag)
 	}
 	defer game.audioCap.Stop()
 	defer game.metaReader.Stop()

@@ -1,0 +1,215 @@
+# Chrome Colossus — Signature Stage World (Phase 2)
+# Follows docs/plan/art-direction.md:
+#   - True black stage void (>= 60% of frame below 10% luminance)
+#   - Single accent color per section (Ice White, Warm Amber, Laser Red)
+#   - 110 tiny human silhouettes at the hero's feet for scale
+#   - 7 emissive rectangular light cards reflected in mirror-like stage chrome
+
+name: "Chrome Colossus"
+id: 3
+
+hero:
+  size: [2.2, 8.0, 0.9]
+  bevel: 0.08
+  center: [0.0, 4.0, 0.0]
+  gltf_path: ""
+  base_color: [0.788, 0.820, 0.855]
+  metalness: 1.0
+  roughness: 0.07
+  clearcoat: 0.28
+  seam_size: [0.035, 7.4, 0.02]
+  seam_center: [0.0, 4.0, 0.458]
+  seam_base_emission: 2.8
+  seam_melody_gain: 14.0
+  seam_kick_gain: 6.5
+  vat_shatter_strength: 1.0
+  vat_breath_strength: 0.08
+
+stage:
+  floor_radius: 70.0
+  floor_base_color: [0.020, 0.024, 0.028]
+  floor_metalness: 0.45
+  floor_roughness: 0.30
+  ring_radius: 7.5
+  ring_tube: 0.028
+  ring_center: [0.0, 0.03, 0.0]
+  halo1:
+    radius: 5.30
+    tube: 0.030
+    arc_rad: 5.4035
+    center: [0.0, 5.2, -2.4]
+    rot_speed: 0.08
+  halo2:
+    radius: 5.95
+    tube: 0.018
+    arc_rad: 3.6128
+    center: [0.0, 5.2, -2.4]
+    rot_speed: -0.05
+
+crowd:
+  count: 110
+  radius_min: 8.6
+  radius_max: 15.4
+  angle_spread: 0.65
+  base_color: [0.039, 0.043, 0.055]
+  roughness: 0.85
+
+shards:
+  count: 140
+  radius_min: 3.8
+  radius_max: 6.6
+  height_min: 0.9
+  height_max: 8.5
+  base_color: [0.749, 0.780, 0.816]
+  metalness: 1.0
+  roughness: 0.20
+
+light_cards:
+  - name: "overhead_main"
+    size: [18.0, 0.22]
+    pos: [0.0, 9.0, 0.6]
+    rot_deg: [90.0, 0.0, 0.0]
+    color: [0.95, 0.97, 1.0]
+    intensity: 9.0
+  - name: "overhead_front"
+    size: [18.0, 0.10]
+    pos: [0.0, 9.0, 3.4]
+    rot_deg: [90.0, 0.0, 0.0]
+    color: [0.92, 0.96, 1.0]
+    intensity: 6.0
+  - name: "left_vertical"
+    size: [0.16, 16.0]
+    pos: [-9.0, 2.0, 3.0]
+    rot_deg: [0.0, 90.0, 0.0]
+    color: [0.90, 0.95, 1.0]
+    intensity: 6.0
+  - name: "right_vertical"
+    size: [0.16, 16.0]
+    pos: [9.0, 2.0, -1.5]
+    rot_deg: [0.0, -90.0, 0.0]
+    color: [0.90, 0.95, 1.0]
+    intensity: 6.0
+  - name: "left_rear_vertical"
+    size: [0.08, 16.0]
+    pos: [-9.0, 2.0, -3.5]
+    rot_deg: [0.0, 90.0, 0.0]
+    color: [0.85, 0.92, 1.0]
+    intensity: 3.0
+  - name: "back_fill"
+    size: [6.0, 1.2]
+    pos: [0.0, 4.0, -11.0]
+    rot_deg: [0.0, 0.0, 0.0]
+    color: [0.80, 0.88, 1.0]
+    intensity: 0.5
+  - name: "floor_bounce_strip"
+    size: [16.0, 0.08]
+    pos: [0.0, 0.35, 10.0]
+    rot_deg: [0.0, 180.0, 0.0]
+    color: [0.90, 0.95, 1.0]
+    intensity: 3.0
+
+spot_lights:
+  - name: "key"
+    pos: [5.0, 19.0, 11.0]
+    target: [0.0, 4.0, 0.0]
+    intensity: 280.0
+    angle_deg: 25.0
+    penumbra: 0.60
+    cast_shadow: true
+  - name: "rim_left"
+    pos: [-6.0, 9.0, -9.0]
+    target: [0.0, 4.5, 0.0]
+    intensity: 220.0
+    angle_deg: 29.0
+    penumbra: 0.70
+    cast_shadow: true
+  - name: "rim_right"
+    pos: [6.0, 9.0, -9.0]
+    target: [0.0, 4.5, 0.0]
+    intensity: 220.0
+    angle_deg: 29.0
+    penumbra: 0.70
+    cast_shadow: true
+
+volumetrics:
+  haze_density: 0.022
+  anisotropy_g: 0.62
+  height_falloff: 0.14
+  noise_amount: 0.28
+  temporal_blend: 0.08
+  truss_beams:
+    x_positions: [-7.5, -4.5, -1.5, 1.5, 4.5, 7.5]
+    y: 15.5
+    z: -5.5
+    cone_radius: 3.8
+    cone_length: 22.0
+    intensity: 1.0
+  god_ray:
+    pos: [0.0, 21.0, 3.0]
+    cone_radius: 5.5
+    cone_length: 21.0
+    intensity: 0.25
+  lasers:
+    count: 9
+    origin: [0.0, 9.35, -2.9]
+    target_z: 40.0
+    spread_x: 3.3
+    target_y_base: 0.2
+    intensity: 1.0
+
+particles:
+  count: 131072
+  curl_strength: 1.6
+  attract_strength: 3.4
+  drag: 0.94
+  point_size: 0.028
+
+lens:
+  focal_length_mm: 35.0
+  sensor_size_mm: [36.0, 24.0]
+  aperture_fstop: 2.0
+  focus_distance: 15.0
+  bokeh_strength: 0.35
+  motion_blur: 0.25
+  anamorphic_streak: 0.42
+  halation: 0.18
+  exposure: 1.05
+  bloom_strength: 0.16
+
+looks:
+  ice_white:
+    accent: [0.72, 0.84, 1.00]
+    rim: [0.35, 0.55, 0.95]
+  warm_amber:
+    accent: [1.00, 0.55, 0.22]
+    rim: [0.95, 0.40, 0.12]
+  laser_red:
+    accent: [1.00, 0.10, 0.06]
+    rim: [0.95, 0.08, 0.04]
+
+camera_shots:
+  reveal:
+    pos: [0.0, 2.2, 16.5]
+    look_at: [0.0, 4.4, 0.0]
+    fov_deg: 42.0
+  crowd:
+    pos: [0.0, 0.95, 11.8]
+    look_at: [0.0, 5.1, 0.0]
+    fov_deg: 46.0
+  profile:
+    pos: [8.8, 3.8, 7.6]
+    look_at: [0.0, 4.3, 0.0]
+    fov_deg: 38.0
+  seam:
+    pos: [0.45, 4.2, 3.6]
+    look_at: [0.0, 4.3, 0.0]
+    fov_deg: 30.0
+  wide:
+    pos: [0.0, 4.0, 20.5]
+    look_at: [0.0, 4.2, 0.0]
+    fov_deg: 50.0
+  top:
+    pos: [0.0, 14.5, 12.5]
+    look_at: [0.0, 3.5, 0.0]
+    fov_deg: 48.0
+

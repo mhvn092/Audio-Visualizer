@@ -53,8 +53,9 @@ type WGPURenderer struct {
 	blueView   *wgpu.TextureView
 	artTex     *wgpu.Texture
 	artView    *wgpu.TextureView
-	lutTex     [3]*wgpu.Texture
-	lutViews   [3]*wgpu.TextureView
+	lutTex      [4]*wgpu.Texture
+	lutViews    [4]*wgpu.TextureView
+	activeWorld render.WorldID
 
 	// Resolution-dependent HDR targets (RGBA16Float)
 	sdfTex       *wgpu.Texture
@@ -90,8 +91,88 @@ type WGPURenderer struct {
 	finishBGL      *wgpu.BindGroupLayout
 	finishPL       *wgpu.PipelineLayout
 	finishPipe     *wgpu.RenderPipeline
-	finishPipeRGBA *wgpu.RenderPipeline // RGBA8Unorm variant for ReadbackRGBA
-	finishBG       [2][3]*wgpu.BindGroup // [historyIdx][worldID]
+	finishPipeRGBA *wgpu.RenderPipeline   // RGBA8Unorm variant for ReadbackRGBA
+	finishBG       [2][4]*wgpu.BindGroup // [historyIdx][worldID]
+
+	// Phase 2 Chrome Colossus world state, IBL/LTC/VAT textures, meshes, storage buffers & pipelines
+	worldMu    sync.RWMutex
+	worldCfg   WorldConfig
+	gpuCards   []GPULightCard
+	director   colossusDirector
+	lookDev    *lookDevControl
+	prevViewProj       mat4
+	havePrevVP         bool
+	shadowCached       bool
+	lastShadowVATV     float32
+	lastShadowDissolve float32
+
+	envTex          *wgpu.Texture
+	envView         *wgpu.TextureView
+	brdfTex         *wgpu.Texture
+	brdfView        *wgpu.TextureView
+	ltcMatTex       *wgpu.Texture
+	ltcMatView      *wgpu.TextureView
+	ltcMagTex       *wgpu.Texture
+	ltcMagView      *wgpu.TextureView
+	vatPosTex       *wgpu.Texture
+	vatPosView      *wgpu.TextureView
+	vatNormTex      *wgpu.Texture
+	vatNormView     *wgpu.TextureView
+	shadowColorTex  *wgpu.Texture
+	shadowColorView *wgpu.TextureView
+	shadowDepthTex  *wgpu.Texture
+	shadowDepthView *wgpu.TextureView
+	sceneColorTex   *wgpu.Texture
+	sceneColorView  *wgpu.TextureView
+	sceneDepthTex   *wgpu.Texture
+	sceneDepthView  *wgpu.TextureView
+
+	staticMeshBuf     *wgpu.Buffer
+	staticVertCount   uint32
+	crowdMeshBuf      *wgpu.Buffer
+	crowdVertCount    uint32
+	shardMeshBuf      *wgpu.Buffer
+	shardVertCount    uint32
+	crowdSeedsBuf     *wgpu.Buffer
+	shardSeedsBuf     *wgpu.Buffer
+	visibleCrowdBuf   *wgpu.Buffer
+	visibleShardsBuf  *wgpu.Buffer
+	crowdIndirectBuf  *wgpu.Buffer
+	shardIndirectBuf  *wgpu.Buffer
+	crowdResetBytes   [16]byte
+	shardResetBytes   [16]byte
+	crowdCount        uint32
+	shardCount        uint32
+	particlesBuf      *wgpu.Buffer
+	surfaceTargetsBuf *wgpu.Buffer
+	particleCount     uint32
+	froxelVolBuf      [2]*wgpu.Buffer
+	froxelIntBuf      *wgpu.Buffer
+	froxelIdx         int
+	colossusUBO       *wgpu.Buffer
+	colossusData      [colossusUBOSize]byte
+
+	colossusCullBGL          *wgpu.BindGroupLayout
+	colossusCullPL           *wgpu.PipelineLayout
+	colossusCullPipe         *wgpu.ComputePipeline
+	colossusCullBG           *wgpu.BindGroup
+	colossusPartBGL          *wgpu.BindGroupLayout
+	colossusPartPL           *wgpu.PipelineLayout
+	colossusPartPipe         *wgpu.ComputePipeline
+	colossusPartBG           *wgpu.BindGroup
+	colossusFroxelBGL        *wgpu.BindGroupLayout
+	colossusFroxelPL         *wgpu.PipelineLayout
+	colossusFroxelInjectPipe *wgpu.ComputePipeline
+	colossusFroxelIntPipe    *wgpu.ComputePipeline
+	colossusFroxelBG         [2]*wgpu.BindGroup
+	colossusSceneBGL         *wgpu.BindGroupLayout
+	colossusScenePL          *wgpu.PipelineLayout
+	colossusPipes            atomic.Pointer[colossusScenePipes]
+	colossusSceneBG          *wgpu.BindGroup
+	colossusPostBGL          *wgpu.BindGroupLayout
+	colossusPostPL           *wgpu.PipelineLayout
+	colossusPostPipe         *wgpu.RenderPipeline
+	colossusPostBG           *wgpu.BindGroup
 
 	// Async artwork upload queue
 	artMu      sync.Mutex
@@ -202,10 +283,13 @@ func (r *WGPURenderer) Init(cfg render.Config) error {
 
 	r.stopWatcher = make(chan struct{})
 	sdfPath := "shaders/sdf.wgsl"
+	colossusPath := "shaders/colossus.wgsl"
 	if cfg.ShaderDir != "" {
 		sdfPath = filepath.Join(cfg.ShaderDir, "sdf.wgsl")
+		colossusPath = filepath.Join(cfg.ShaderDir, "colossus.wgsl")
 	}
 	r.startSDFHotReload(sdfPath)
+	r.startColossusHotReload(colossusPath)
 	return nil
 }
 
@@ -246,8 +330,8 @@ func (r *WGPURenderer) initStaticResources() error {
 		return err
 	}
 
-	// Precompute 33^3 RGBA16F 3D LUTs for all three worlds
-	for w := render.WorldMonolith; w <= render.WorldConstellation; w++ {
+	// Precompute 33^3 RGBA16F 3D LUTs for all four worlds (including Chrome Colossus)
+	for w := render.WorldMonolith; w <= render.WorldChromeColossus; w++ {
 		r.lutTex[w], r.lutViews[w], err = createWorld3DLUT(r.device, r.queue, w)
 		if err != nil {
 			return err
@@ -297,7 +381,10 @@ func (r *WGPURenderer) initStaticResources() error {
 		Size:  48,
 		Usage: gputypes.BufferUsageUniform | gputypes.BufferUsageCopyDst,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return r.initColossusResources()
 }
 
 func (r *WGPURenderer) buildSDFPipeline(wgslSrc string) (*wgpu.RenderPipeline, error) {
@@ -596,7 +683,10 @@ func (r *WGPURenderer) initPipelines() error {
 		},
 		Multisample: gputypes.MultisampleState{Count: 1, Mask: 0xFFFFFFFF},
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return r.initColossusPipelines()
 }
 
 func (r *WGPURenderer) allocateRenderTargets(width, height uint32, scale float32) error {
@@ -633,6 +723,9 @@ func (r *WGPURenderer) allocateRenderTargets(width, height uint32, scale float32
 		}
 		r.sdfView, err = r.device.CreateTextureView(r.sdfTex, nil)
 		if err != nil {
+			return err
+		}
+		if err := r.allocateColossusTargets(sdfW, sdfH); err != nil {
 			return err
 		}
 	}
@@ -715,7 +808,7 @@ func (r *WGPURenderer) allocateRenderTargets(width, height uint32, scale float32
 			return err
 		}
 
-		for w := render.WorldMonolith; w <= render.WorldConstellation; w++ {
+		for w := render.WorldMonolith; w <= render.WorldChromeColossus; w++ {
 			if r.finishBG[i][w] != nil {
 				r.finishBG[i][w].Release()
 			}
@@ -876,18 +969,23 @@ func (r *WGPURenderer) updateUniforms(f *render.Frame) {
 	if f.ShowHUD {
 		showHUD = 1.0
 	}
+	exposure := float32(1.15)
+	bloomStrength := 0.065 + f.SmoothBass*0.025
+	if f.ActiveAct == render.WorldChromeColossus {
+		exposure, bloomStrength = r.updateColossusUniforms(f)
+	}
 	putF32(r.finishData[:], 0, float32(r.width))
 	putF32(r.finishData[:], 4, float32(r.height))
 	putF32(r.finishData[:], 8, f.Time)
 	putF32(r.finishData[:], 12, float32(f.FrameIndex))
-	putF32(r.finishData[:], 16, 1.15)                              // exposure
-	putF32(r.finishData[:], 20, 0.065+f.SmoothBass*0.025)          // energy-conserving bloomStrength
-	putF32(r.finishData[:], 24, 0.0025+f.Features.Onset*0.002)     // chromAb <= 0.5%
-	putF32(r.finishData[:], 28, 0.022)                             // grainStrength
-	putF32(r.finishData[:], 32, testMode)                          // testMode
-	putF32(r.finishData[:], 36, showHUD)                           // showHUD
-	putF32(r.finishData[:], 40, f.Clock.BeatPhase)                 // beatPhase
-	putF32(r.finishData[:], 44, r.governor.RenderScale())          // renderScale
+	putF32(r.finishData[:], 16, exposure)                           // exposure
+	putF32(r.finishData[:], 20, bloomStrength)                      // energy-conserving bloomStrength
+	putF32(r.finishData[:], 24, 0.0025+f.Features.Onset*0.002)      // chromAb <= 0.5%
+	putF32(r.finishData[:], 28, 0.022)                              // grainStrength
+	putF32(r.finishData[:], 32, testMode)                           // testMode
+	putF32(r.finishData[:], 36, showHUD)                            // showHUD
+	putF32(r.finishData[:], 40, f.Clock.BeatPhase)                  // beatPhase
+	putF32(r.finishData[:], 44, r.governor.RenderScale())           // renderScale
 	_ = r.queue.WriteBuffer(r.finishUBO, 0, r.finishData[:])
 }
 
@@ -930,11 +1028,12 @@ func (r *WGPURenderer) Draw(f *render.Frame) (render.Stats, error) {
 	r.historyIdx = currHist
 
 	world := f.ActiveAct
-	if world < 0 || world > render.WorldConstellation {
+	if world < 0 || world > render.WorldChromeColossus {
 		world = render.WorldMonolith
 	}
+	r.activeWorld = world
 
-	// Build FrameGraph (Task 3: sdf -> composite -> bloom -> finish -> swapchain)
+	// Build FrameGraph (sdf/colossus -> composite -> bloom -> finish -> swapchain)
 	r.fg.Reset()
 	r.fg.SetResource("noise_3d", r.noiseView)
 	r.fg.SetResource("art_2d", r.artView)
@@ -942,35 +1041,39 @@ func (r *WGPURenderer) Draw(f *render.Frame) (render.Stats, error) {
 	r.fg.SetResource("world_lut_3d", r.lutViews[world])
 	r.fg.SetResource("blue_noise_2d", r.blueView)
 
-	sdfPipe := r.sdfPipe.Load()
-	r.fg.AddPass(PassNode{
-		Name:    "sdf",
-		Inputs:  []string{"noise_3d", "art_2d"},
-		Outputs: []string{"sdf_half"},
-		Record: func(enc *wgpu.CommandEncoder) error {
-			rp, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
-				Label: "SDFHalfResPass",
-				ColorAttachments: []wgpu.RenderPassColorAttachment{
-					{
-						View:    r.sdfView,
-						LoadOp:  gputypes.LoadOpClear,
-						StoreOp: gputypes.StoreOpStore,
+	if world == render.WorldChromeColossus {
+		r.addColossusPasses()
+	} else {
+		sdfPipe := r.sdfPipe.Load()
+		r.fg.AddPass(PassNode{
+			Name:    "sdf",
+			Inputs:  []string{"noise_3d", "art_2d"},
+			Outputs: []string{"sdf_half"},
+			Record: func(enc *wgpu.CommandEncoder) error {
+				rp, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
+					Label: "SDFHalfResPass",
+					ColorAttachments: []wgpu.RenderPassColorAttachment{
+						{
+							View:    r.sdfView,
+							LoadOp:  gputypes.LoadOpClear,
+							StoreOp: gputypes.StoreOpStore,
+						},
 					},
-				},
-			})
-			if err != nil {
-				return err
-			}
-			rp.SetPipeline(sdfPipe)
-			rp.SetBindGroup(0, r.sdfBG, nil)
-			rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
-			if err := rp.End(); err != nil {
-				return err
-			}
-			transitionGeneralToSampled(enc, r.sdfTex)
-			return nil
-		},
-	})
+				})
+				if err != nil {
+					return err
+				}
+				rp.SetPipeline(sdfPipe)
+				rp.SetBindGroup(0, r.sdfBG, nil)
+				rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
+				if err := rp.End(); err != nil {
+					return err
+				}
+				transitionGeneralToSampled(enc, r.sdfTex)
+				return nil
+			},
+		})
+	}
 
 	r.fg.AddPass(PassNode{
 		Name:    "composite",
@@ -1154,7 +1257,7 @@ func (r *WGPURenderer) ReadbackRGBA() ([]byte, int, int, error) {
 		return nil, 0, 0, err
 	}
 	rp.SetPipeline(r.finishPipeRGBA)
-	rp.SetBindGroup(0, r.finishBG[r.historyIdx][0], nil)
+	rp.SetBindGroup(0, r.finishBG[r.historyIdx][r.activeWorld], nil)
 	rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
 	_ = rp.End()
 
@@ -1250,7 +1353,7 @@ func (r *WGPURenderer) Close() {
 			r.compBG[i].Release()
 			r.compBG[i] = nil
 		}
-		for w := render.WorldMonolith; w <= render.WorldConstellation; w++ {
+		for w := render.WorldMonolith; w <= render.WorldChromeColossus; w++ {
 			if r.finishBG[i][w] != nil {
 				r.finishBG[i][w].Release()
 				r.finishBG[i][w] = nil
@@ -1265,6 +1368,7 @@ func (r *WGPURenderer) Close() {
 			r.historyTex[i] = nil
 		}
 	}
+	r.releaseColossusResources()
 	if r.sdfUBO != nil {
 		r.sdfUBO.Release()
 		r.sdfUBO = nil
@@ -1317,7 +1421,7 @@ func (r *WGPURenderer) Close() {
 		r.artTex.Release()
 		r.artTex = nil
 	}
-	for w := render.WorldMonolith; w <= render.WorldConstellation; w++ {
+	for w := render.WorldMonolith; w <= render.WorldChromeColossus; w++ {
 		if r.lutViews[w] != nil {
 			r.lutViews[w].Release()
 			r.lutViews[w] = nil

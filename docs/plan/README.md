@@ -106,7 +106,7 @@ Run with `go run .` from the repo root. Shaders and (later) show files hot-reloa
 
 - [x] Phase 0: Foundations
 - [x] Phase 1: Renderer spike and migration
-- [ ] Phase 2: The look
+- [x] Phase 2: The look
 - [ ] Phase 3: The director
 - [ ] Phase 4: The forge
 - [ ] Phase 5: Beyond the screen

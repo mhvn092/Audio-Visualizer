@@ -165,6 +165,18 @@ func createWorld3DLUT(device *wgpu.Device, queue *wgpu.Queue, world render.World
 					rOut = r * (0.95 + 0.07*luma)
 					gOut = g*(1.02+0.02*luma) + 0.006*(1.0-luma)
 					bOut = b*(1.03-0.02*luma) + 0.010*(1.0-luma)
+				case render.WorldChromeColossus:
+					// Stage-grade Chrome Colossus LUT: true black crush in the AgX log toe (<10% luma stays crisp black),
+					// high-contrast S-curve in midtones, and cool ice-silver specular highlights (Task 8).
+					toe := float32(math.Max(0.0, float64(luma-0.085)/0.915))
+					scurve := toe * toe * (3.0 - 2.0*toe)
+					gain := float32(0.0)
+					if luma > 1e-4 {
+						gain = (0.35*toe + 0.65*scurve) / luma
+					}
+					rOut = r * gain * (0.96 + 0.06*luma)
+					gOut = g * gain * (0.99 + 0.03*luma)
+					bOut = b * gain * (1.04 + 0.02*(1.0-luma))
 				default:
 					// Crisp celestial silver-blue highlights, deep void shadows
 					rOut = r * (0.97 + 0.05*luma)
