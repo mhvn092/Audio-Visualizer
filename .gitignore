@@ -12,3 +12,18 @@ Thumbs.db
 # Ignore all downloaded/generated asset images inside assets/
 assets/*
 !assets/.gitkeep
+
+# Unreal Engine 5 build/cache directories & generated renders
+**/Intermediate/
+**/Saved/
+**/DerivedDataCache/
+*.exr
+*.mkv
+*.mp4
+spikes/spike-a-ue5-mrq/out/inspect_*.png
+spikes/spike-a-ue5-mrq/Config/DefaultInput.ini
+
+# Python virtualenvs & bytecode
+**/__pycache__/
+**/.venv/
+*.pyc

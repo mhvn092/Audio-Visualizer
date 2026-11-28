@@ -86,7 +86,7 @@ process priority, ComfyUI `--lowvram`, pausing heavy Studio jobs on forecast dro
 ## Acceptance criteria
 
 - [ ] All five spikes run, with numbers recorded in `hardware-profile.md`.
-- [ ] G-Buffer plate depth/normal packing verified lossless enough for clean live laser occlusion and relighting (Spike A+B).
+- [x] G-Buffer plate depth/normal packing verified lossless enough for clean live laser occlusion and relighting (Spike A+B).
 - [ ] Upscale + Cover-Comes-Alive presets locked in (Spike C) and Studio budget table filled in.
 - [ ] Live Stage stays within frame budget during permitted background Studio jobs (Spike E).
 
@@ -98,4 +98,13 @@ process priority, ComfyUI `--lowvram`, pausing heavy Studio jobs on forecast dro
 
 ## Results
 
-(Fill in.)
+- **Hardware baseline (`hardware-profile.md`):** RTX 3080 **12 GB** (`12288 MiB`, driver `621.14`), Core i5-13400, 31.8 GB RAM, `E:` 771.6 GB free; Go 1.26, FFmpeg w/ `hevc_nvenc`/`av1_nvenc`/`cuda`/`d3d11va`, UE **5.8.4** (`CL 58902052`) ready.
+- **Spike A — GO (`spikes/spike-a-ue5-mrq/README.md`):**
+  - Headless UE `5.8.4` (`UnrealEditor-Cmd.exe` + Python `ColossusSpikeAExecutor`) built `/Game/SpikeA/HeroVoidMap` & `HeroVoidSeq` and rendered `1080p TS=4` `120f` Lumen + Deferred `WorldDepth`/`WorldNormal` EXRs in **`78.93 s`** (`0.658 s/f`; `~10.5 min` per 16-bar plate; cold `1440p 30f` `113.73 s`), packing to `rgb.mkv = 4.72 MB` (`4K` 10-bit HEVC) + `gbuff.mkv = 1.49 MB` via OpenCV EXR + NVENC.
+  - End-to-end real UE5 plate composited inside Spike B's Go WebGPU 4K Stage (`-plate-dir` `ue5_` run): **`p50 = 0.52 ms` / `p99 = 1.35 ms`** GPU-resident (`p99 = 6.85 ms` with 1-slot upload/4f), `+143 MiB` VRAM, verified 3D laser depth interleaving between hero (`5.4 m`) and pillars (`7.85 m`) + clean Brutal Sun high-key sky swap.
+- **Spike B — GO (`spikes/spike-b-compositor/README.md`):**
+  - Native `3840×2160` WebGPU Compositor (RTX 3080): **`p50 = 0.51 ms` (`1946 FPS`)**, **`p99 = 1.51 ms`** GPU-resident; **`p50 = 0.52 ms`, `p95 = 4.70 ms`, `p99 = 6.44 ms`** with 1-slot 33 MB upload every 4th frame; **`+210 MiB` VRAM**.
+  - 2×2 Y-plane tiled 10-bit HEVC G-Buffer (`gbuff.mkv` = `1.77 MB` for 16 beats @ 30 fps): Depth mean err **`0.0078 m`** (`p99 = 0.0506 m`), Normal mean err **`0.25°`** (`p95 = 0.92°`), Matte IoU **`1.0000`**, NVDEC decode **`234.1–284.5 fps`**.
+  - Beat-warping @ `105`/`120`/`136 BPM`: `0.000 ms` Beat-4 phase error; clean depth-occluded 4K lasers + live Low-Key Void ↔ High-Key Brutal Sun sky swap verified visually.
+  - Decode lesson for Phase 7: pure GPU NVDEC runs at **`168.7 fps`** on `4K` 10-bit HEVC (`rgb.mkv` = `1.95 MB`), whereas piping `rgba` over stdout drops to `23.4 fps` — Phase 7 will decode `NV12`/WMF GPU surfaces directly.
+- *Spikes A, C, D, E pending installation of UE5 (`E:\Epic Games`), Blender 4.x, `uv`, and ComfyUI.*

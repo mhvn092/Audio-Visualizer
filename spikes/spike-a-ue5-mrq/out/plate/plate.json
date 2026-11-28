@@ -1,0 +1,19 @@
+{
+  "plate_id": "spike_a_ue5_hero_void_8beat",
+  "width": 3840,
+  "height": 2160,
+  "gbuff_width": 960,
+  "gbuff_height": 540,
+  "fps": 30,
+  "frames": 120,
+  "canonical_bpm": 120.0,
+  "canonical_beats": 8.0,
+  "void_mode": true,
+  "fov_rad": 0.5631968435606763,
+  "near_plane": 1.0,
+  "far_plane": 12.0,
+  "rgb_file": "rgb.mkv",
+  "gbuff_file": "gbuff.mkv",
+  "rgb_bytes": 4953797,
+  "gbuff_bytes": 1563770
+}
