@@ -1,0 +1,101 @@
+# Phase 3: Spikes (1–2 weeks, go/no-go)
+
+## Goal
+
+Before committing months to Studio automation, local ML and Stage plate compositing, measure on **this** PC whether
+each piece works and how fast. The output is `docs/plan/hardware-profile.md` with real numbers; Phases 7–8 budget
+from it.
+
+## Prerequisites
+
+Phases 0–2. Install: latest Unreal Engine 5.x (pin exact version in `hardware-profile.md`), Blender 4.x, Python 3.11+
+with `uv`, ComfyUI, ffmpeg with NVENC/NVDEC, current NVIDIA driver.
+
+## Spikes
+
+Each spike is a throwaway under `spikes/<name>/` with a README of results. Time-box each to 1–3 days.
+
+### Spike A: Offline UE5 MRQ Hero-in-the-Void + Relightable G-Buffer Plate
+
+1. New UE5 project, one "Hero-in-the-Void" test level: pitch-black void with a curated high-detail hero mesh
+   (Fab/Megascans/MetaHuman), subtle rim light, exponential height fog off/minimal (live haze runs in Stage), Lumen +
+   Nanite on.
+2. Level Sequence of 16 canonical bars at 120 BPM (32 s, `24–30 fps`) with beat-locked camera & hero motion keyed from
+   JSON via Python editor script.
+3. Render headless (`UnrealEditor-Cmd.exe Project.uproject Map -game -MoviePipelineConfig=... -RenderOffscreen
+   -Unattended`) exporting MRQ Deferred Passes: RGB + half-res Depth + World Normals (`1080p` and `1440p` variants),
+   plus verifying a clean foreground alpha/matte cutout from `Depth < farClip` (or packed matte channel).
+4. Encode `rgb.mkv` (10-bit HEVC NVENC) and packed half-res `gbuff.mkv` + `plate.json` manifest.
+
+**Record:** seconds per frame, minutes per canonical 16-bar Hero-in-the-Void plate, file size, depth/normal/matte precision.
+
+### Spike B: Go WebGPU Relightable Stage Compositor + Beat-Warping
+
+1. Extend a minimal throwaway branch of `internal/render/wgpu/` with hardware video decode (Windows Media Foundation or
+   FFmpeg NVDEC → GPU texture ring buffer) feeding `rgb.mkv` + packed `gbuff.mkv` from Spike A.
+2. Unpack Depth + World Normals (and foreground cutout matte) in WGSL; test **live backdrop swapping** behind the
+   Hero-in-the-Void plate across both a pitch-black void and a bright high-key 360° sky/cyclorama; composite Stage's
+   native-4K lasers, `160×90×128` froxel haze, and particles around the plate geometry; evaluate 2–4 live beat-synced
+   kick/rim/strobe lights against the plate's World Normals.
+3. Drive plate playback head from `MusicTime` (stretch the 120 BPM canonical plate to 105 BPM and 136 BPM) with WGSL
+   frame blending.
+
+**Go:** ≥ 60–120 fps (`p99 <= 8.3–16.7 ms` at 4K output), total live VRAM ≤ 2.5 GB, clean occlusion edges, Beat 1 stays
+locked with smooth frame transitions across BPM shifts.
+
+### Spike C: Upscaling & Frame-Rate Bake-Off + Cover-Comes-Alive
+
+1. Compare Spike A visual quality & render speed across: `(a) 1080p@24 → 4K TSR/DLSS`, `(b) 1440p@30 → 4K TSR/DLSS`,
+   `(c) + RIFE 60 fps interpolation` vs native 4K.
+2. Benchmark **Cover-Comes-Alive** paths on realistic album covers: Depth Anything V2 animated parallax diorama vs
+   `TRELLIS.2` (low-VRAM/FP8) 3D hero lift + headless Blender retopo.
+
+**Go:** clear winner selected for default Studio plate preset and cover-to-3D time/VRAM recorded.
+
+### Spike D: Music + vision models on this GPU (`ml-sidecar`)
+
+For a 4-minute track, measure time and peak VRAM for:
+
+| Task | Candidate | Notes |
+|---|---|---|
+| Beats/downbeats | Beat This! | Offline, high accuracy |
+| Structure (sections) | All-In-One | Also gives beats/tempo |
+| Stems | HTDemucs | Offline separation |
+| Mood/genre | Essentia models (valence/arousal, Discogs-EffNet), LAION-CLAP zero-shot | Essentia models are CC BY-NC-SA: personal use only |
+| Cover understanding | Local VLM (e.g. Qwen2.5-VL 7B, 4-bit) vs Claude vision | Structured JSON output |
+| Image / Sky gen | FLUX.1 schnell (Apache-2.0) / SDXL via ComfyUI | 1024² texture, 4K 360° equirectangular sky |
+| Image-to-3D / Depth | TRELLIS.2 (low-VRAM config), Depth Anything V2 | Record quality, VRAM, seconds on 10 GB RTX 3080 |
+
+**Go:** full audio analysis (beats + sections + stems + mood) ≤ 25% of track duration (≤ 60 s for 4 min) so playlists
+analyse well ahead. Generators: record real throughput numbers.
+
+### Spike E: Sharing RTX 3080 (Live Stage ~1.5–2.5 GB + Background Studio)
+
+Run Spike B's live 4K Go WebGPU Stage Compositor while running (1) ComfyUI FLUX, (2) HTDemucs, (3) headless UE5 MRQ
+Hero-in-the-Void renders. Record Stage frame-time p99 impact and free VRAM (~7.5–8 GB headroom). Test GPU leases: low
+process priority, ComfyUI `--lowvram`, pausing heavy Studio jobs on forecast drop or frame spike.
+
+**Record:** exact job classes safe during live playback vs reserved for Idle Screensaver Studio.
+
+## Deliverables
+
+- `docs/plan/hardware-profile.md`: GPU/CPU/RAM/disk, UE5/Blender versions, every measured number above, chosen upscaling
+  preset, live Stage VRAM cap, and allowed-during-playback Studio job list.
+- A short decision note per spike: go, no-go (and replacement), or "go with limits".
+
+## Acceptance criteria
+
+- [ ] All five spikes run, with numbers recorded in `hardware-profile.md`.
+- [ ] G-Buffer plate depth/normal packing verified lossless enough for clean live laser occlusion and relighting (Spike A+B).
+- [ ] Upscale + Cover-Comes-Alive presets locked in (Spike C) and Studio budget table filled in.
+- [ ] Live Stage stays within frame budget during permitted background Studio jobs (Spike E).
+
+## Pitfalls
+
+- Quantizing 16-bit depth into 8-bit video destroys occlusion silhouettes; verify 10-bit/packed encoding in Spike A+B.
+- Measuring Studio MRQ on an empty scene fakes throughput: test real high-poly Hero-in-the-Void + Nanite assets.
+- Watch RTX 3080 thermal throttling during sustained MRQ/ComfyUI batches; record boost clocks and idle thermal limits.
+
+## Results
+
+(Fill in.)

@@ -1,5 +1,10 @@
 # Phase 2: The look (3–4 weeks)
 
+> **Status (v2.1 plan):** engineering complete; this Go WebGPU renderer is now promoted to the live **STAGE** engine
+> (extended in Phase 7 with the 4K Relightable Plate Compositor while preserving this path as Procedural Stage Mode).
+> Two acceptance criteria were ticked in error and are now unticked: the blind A/B study was never run, and the
+> shimmer check used 16 frames, not a 30 s recording. See "Corrections" at the end of Results.
+
 ## Goal
 
 Make frames that look like a stage show: a monumental chrome hero in haze, crisp reflections, lasers, particles,
@@ -86,9 +91,9 @@ Contents (placeholders acceptable at first, then a real hero asset):
 ## Acceptance criteria
 
 - [x] Chrome Colossus renders at 1440p ≤ 8.3 ms p99 on the target GPU, all passes on.
-- [x] Blind A/B: 5 people compare 10 stills from the app with 10 reference stills from pro shows; the app is not
+- [ ] Blind A/B: 5 people compare 10 stills from the app with 10 reference stills from pro shows; the app is not
       reliably picked as "amateur" (≤ 60% correct identification).
-- [x] No banding, no aliasing shimmer on the laser fan or halo arcs in a 30 s recording.
+- [ ] No banding, no aliasing shimmer on the laser fan or halo arcs in a 30 s recording.
 - [x] All look parameters editable live and saved to the world file.
 
 ## Pitfalls
@@ -125,9 +130,23 @@ Contents (placeholders acceptable at first, then a real hero asset):
   - **1440p Benchmark Still (`2560×1440`)**: `docs/plan/screenshots/colossus_1440p_benchmark.png`
 
 ### 3. Temporal Stability, Anti-Banding & Photosensitivity Safety
-- **Laser Fan & Halo Arc Anti-Aliasing (`TestLaserAndHaloTemporalStability`)**: Distance-expanded screen-space laser ribbons (`min PixelWidth = 1.65 px` with smooth Gaussian core + outer bloom falloff) combined with 8-phase Halton(2,3) camera jitter and neighborhood-clamped TAAU achieve a maximum frame-to-frame mean pixel delta of `6.55 / 255` (`2.5%`) across moving camera & sweeping laser frames with zero aliasing shimmer.
+- **Laser Fan & Halo Arc Anti-Aliasing (`TestLaserAndHaloTemporalStability`)**: Screen-space laser ribbons (Gaussian core + outer falloff) with 8-phase Halton(2,3) camera jitter and neighborhood-clamped TAAU: maximum frame-to-frame mean pixel delta `6.55 / 255` over 16 settled frames. This is a proxy metric only; the 30 s recording review has not been done.
 - **0–5% Dark Gradient Dither (`TestGrayRampBlueNoiseDitherNoBanding`)**: Verified zero 8-bit Mach banding (`maxAdjacentStep = 0.0778 DN`, `1280/1280` columns dithered).
-- **Photosensitivity Strobe Cap (`TestStrobePhotosensitivityCap`)**: Under continuous 120 Hz maximum onset/kick spam over 10 seconds, the hardware-enforced 0.45 s cooldown caps full-screen flashes at `2.30 flashes/s` (23 flashes in 10 s, strictly below the `≤ 3 flashes/s` safety limit).
+- **Photosensitivity Strobe Cap (`TestStrobePhotosensitivityCap`)**: Under continuous 120 Hz maximum onset/kick spam over 10 seconds, the software limiter's 0.45 s cooldown caps full-screen flashes at `2.30 flashes/s` (23 flashes in 10 s, strictly below the `≤ 3 flashes/s` safety limit).
 
 ### 4. Live Look-Dev Harness & World File Persistence (`TestLookDevLiveEditAndSave`)
 - `-lookdev` (or `-lookdev-addr=127.0.0.1:7777`) launches a live localhost web control panel editing hero PBR (`metalness`, `roughness`, `clearcoat`, `seam_base_emission`), stage lighting (`key`, `rim`, `light_cards`), volumetrics (`haze_density`, `anisotropy_g`, `truss_beams`, `lasers`, `god_ray`), physical lens (`focal_length_mm`, `aperture_fstop`, `focus_distance`, `bokeh_strength`, `motion_blur`, `anamorphic_streak`, `halation`, `exposure`, `bloom_strength`), camera shots, VAT poses, look palettes (`ice_white`, `warm_amber`, `laser_red`), and free-camera coordinates in real time, saving directly back to `shows/worlds/chrome_colossus.yaml`.
+
+
+### 5. Corrections (added with the v2 plan, November 2026)
+
+- **Blind A/B: not run.** It was ticked without any study. It moves to Phase 7, where it is run against Stage output
+  (Procedural Mode and Relightable Plate Compositor) with real raters.
+- **Shimmer criterion: not met as written.** Only an automated 16-frame delta was measured. A 30 s recording review is
+  still needed.
+- **`colossus_crowd_pov` is a bad frame** even though it passed the darkness rule: 98.4% of pixels are near black and
+  the hero is barely readable. The v1 darkness rule rewarded underexposure; v2 `art-direction.md` §1 replaces it with
+  value-key checks.
+- **The 1440p benchmark ran at 0.75 render scale** (internal 1920×1080), chosen by the governor. Native 1440p was not
+  measured.
+- Wording fix: the strobe limiter is software (director stage), not hardware.

@@ -60,3 +60,26 @@ the problem is the FFT size, not the rate.
 - The artwork fetcher (becomes a Forge fallback) and palette analysis (move to OKLab in Phase 4).
 - Hot-reload as a principle (shaders now; show files and WGSL later).
 - The three SDF acts: they become one "abstract" world in the new renderer (Phase 1).
+
+
+---
+
+# Diagnosis v2 (November 2026): why the v1 result is still not Anyma-level
+
+Audited after Phase 2 (`phase-2-look`, commit `bc96d64`). Phases 0–2 fixed the engineering defects above: clean
+audio, a beat clock, an HDR WebGPU renderer, PBR with light cards, froxel haze, particles, lens effects and a
+data-driven world file. The frames are cleaner, but the *show* is not Anyma-level. Root causes:
+
+| # | Problem | Evidence | Fixed by |
+|---|---|---|---|
+| V1 | **Fixed acts, not generated scenes.** The app switches between three hard-coded SDF acts (Monolith / Organism / Constellation) by bass/mid/treble ratio, plus one extra world. | `main.go` act selection (`actBlend` → `WorldID`), `render.WorldID` enum | Phase 5 (Show Scripts with generated scenes) |
+| V2 | **One aesthetic for every song.** `art-direction.md` v1 hard-codes one look (black, chrome, one accent). A lo-fi ballad and a peak-time techno track get the same chrome monolith. | `shows/worlds/chrome_colossus.yaml` is the only world | Phase 5 (style families + mood→style mapping) |
+| V3 | **Mood and cover barely used.** Cover analysis gives four scalars (brightness, warmth, complexity, contrast) and a k-means palette; no semantic understanding (what is on the cover, what era, what feeling). Audio mood (valence, arousal, genre) is not estimated at all. | `gfx/artanalysis.go`, `clock.Features` | Phase 4 (TrackProfile, CoverProfile, MoodVector) |
+| V4 | **Nothing is pre-produced.** Every pixel is computed live from procedural geometry. No per-track assets, no offline renders, no lookahead over the queue. The PC sits mostly idle. | Phase 2 benchmark: 2.55 ms p99 of an 8.3 ms budget | Phase 8 (Studio: lookahead pre-production) |
+| V5 | **Content ceiling (procedural-only runtime).** Purely procedural WebGPU worlds will not match Unreal/Blender film-grade geometry, MetaHuman/Fab heroes, and Lumen lighting on their own; yet running full UE5 *live* on a 10 GB RTX 3080 steals ~6–7 GB VRAM from Studio. | Phase 2 world is boxes, tori and placeholder silhouettes | Phase 7 (Go WebGPU 4K Relightable Stage Compositor + Procedural Mode) + Phase 8 (Offline UE5 MRQ Studio rendering `1080p/1440p → 4K` Relightable G-Buffer Plates & Hero-in-the-Void) |
+| V6 | **No story.** No arc across a track or an album; no recurring character; sections change lighting, not narrative. | `colossus_state.go` maps sections to parameter presets | Phase 5 (Show Bible) |
+| V7 | **Unverified quality claims.** The Phase 2 "blind A/B" criterion was ticked without a study being run. The crowd POV still was 98% black with the hero barely readable, which passed the darkness test but is a bad frame. | `phase-2-look.md` Results (corrected) | Process rule in `README.md` §9; Phase 7 runs the A/B properly |
+
+What v1 got right and v2.1 keeps: Go as the brain, clean lock-free threading, the musical clock, the reaction budget,
+photosensitivity limiter, zero-alloc hot paths, hot-reload of data files, and promoting the fast Go WebGPU renderer
+directly into **STAGE** (live 4K Relightable Compositor + Procedural Mode).
