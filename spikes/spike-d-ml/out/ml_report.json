@@ -1,0 +1,36 @@
+{
+  "device": "NVIDIA GeForce RTX 3080",
+  "track_duration_sec": 240.0,
+  "stages": {
+    "htdemucs": {
+      "wall_sec": 35.31,
+      "peak_vram_mb": 548.8,
+      "rtf": 0.1471
+    },
+    "librosa_beat": {
+      "wall_sec": 11.49,
+      "est_bpm": 129.2,
+      "num_beats": 477
+    },
+    "beat_this": {
+      "load_sec": 0.29,
+      "wall_sec": 1.01,
+      "peak_vram_mb": 260.7,
+      "beats": 513,
+      "downbeats": 488
+    },
+    "midas_swinv2_tiny": {
+      "load_sec": 0.78,
+      "infer_ms": 86.93,
+      "peak_vram_mb": 249.6
+    },
+    "diffusion_1024_4step_unet": {
+      "four_step_sec": 0.623,
+      "peak_vram_mb": 1926.8
+    },
+    "total_audio_pipeline_sec": 47.81
+  },
+  "notes": {
+    "hf_hub_status": "huggingface.co / hf-mirror LFS CDN timed out from this network without VPN/proxy; Depth-Anything-V2-Small-hf, LAION-CLAP, Qwen2.5-VL, TRELLIS.2 & FLUX.1-schnell weights were skipped cleanly and replaced by GitHub/FBA-hosted MiDaS DPT_SwinV2_T_256, HTDemucs, Beat This!, and local diffusers UNet benchmarks."
+  }
+}

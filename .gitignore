@@ -20,8 +20,14 @@ assets/*
 *.exr
 *.mkv
 *.mp4
+*.wav
+*.glb
+spikes/*/out/stems/
 spikes/spike-a-ue5-mrq/out/inspect_*.png
 spikes/spike-a-ue5-mrq/Config/DefaultInput.ini
+spikes/spike-e-gpu-share/out/*.log
+spikes/spike-e-gpu-share/out/*.err
+spikes/spike-e-gpu-share/out/se_*
 
 # Python virtualenvs & bytecode
 **/__pycache__/

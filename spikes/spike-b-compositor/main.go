@@ -58,6 +58,7 @@ func must(err error) {
 func main() {
 	inPlateDir := flag.String("plate-dir", "", "optional existing Relightable Plate directory (skips synthetic gen)")
 	outPrefix := flag.String("out-prefix", "", "filename prefix for proof outputs and report")
+	loopSec := flag.Int("loop-sec", 0, "optional duration (seconds) to run continuous 4K compositor loop for Spike E sharing test")
 	flag.Parse()
 
 	outDir := filepath.Join("spikes", "spike-b-compositor", "out")
@@ -488,6 +489,40 @@ func main() {
 	p50 := frameTimesMs[len(frameTimesMs)*50/100]
 	p95 := frameTimesMs[len(frameTimesMs)*95/100]
 	p99 := frameTimesMs[len(frameTimesMs)*99/100]
+
+	if *loopSec > 0 {
+		fmt.Printf("=== Continuous 4K Stage Loop (%ds) for Spike E GPU Sharing ===\n", *loopSec)
+		tEnd := time.Now().Add(time.Duration(*loopSec) * time.Second)
+		var winSamples []float64
+		winStart := time.Now()
+		winIdx := 0
+		for time.Now().Before(tEnd) {
+			t0 := time.Now()
+			beat := float64(winIdx) * (128.0 / 60.0 / 120.0)
+			w := warpBeatToFrame(beat, 0, ringCount)
+			if winIdx%4 == 0 {
+				flipped = !flipped
+				uploadNextToB(w.FrameB, flipped)
+			}
+			kick := float32(math.Exp(-math.Mod(beat, 1.0) * 4.5))
+			writeUniforms(w.BlendAlpha, float32(beat), kick, 0.25, 0.0, float32(winIdx)*0.03)
+			activeBG := bgAB
+			if flipped {
+				activeBG = bgBA
+			}
+			renderFrame(activeBG)
+			winSamples = append(winSamples, float64(time.Since(t0).Microseconds())/1000.0)
+			winIdx++
+			if time.Since(winStart) >= 2*time.Second {
+				sort.Float64s(winSamples)
+				n := len(winSamples)
+				fmt.Printf("[STAGE_WIN] frames=%d p50=%.2f ms p95=%.2f ms p99=%.2f ms vram=%d MiB\n",
+					n, winSamples[n*50/100], winSamples[n*95/100], winSamples[n*99/100], queryVRAMUsedMB())
+				winSamples = winSamples[:0]
+				winStart = time.Now()
+			}
+		}
+	}
 
 	report := BenchReport{
 		PlateGenSec:      genM.TotalGenSec,

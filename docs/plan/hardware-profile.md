@@ -22,9 +22,9 @@ Measured on the dev machine before Phase 3 execution. Budgets in Phases 7–8 re
 | Python | `3.12.10` (`WindowsApps\python.exe`) | Ready |
 | Git | `C:\Program Files\Git\cmd\git.exe` | Ready |
 | UE5 (`UnrealEditor-Cmd.exe`) | **Ready** (`5.8.4-58902052`, `D:\Unreal.Engine-v5.8.4-Compiled_www.P30Day.ir\UE_5.8`) | Verified `MovieRenderPipeline`, `PythonScriptPlugin`, `SequencerScripting` |
-| Blender 4.x | **Not installed yet** | Needed for Spike C retopology / VAT bakes (`winget install BlenderFoundation.Blender`) |
-| `uv` | **Not installed yet** | Needed for `sidecars/ml` (`winget install astral-sh.uv`) |
-| ComfyUI | **Not installed yet** | Needed for Spike C/D generators (recommend `E:\ComfyUI`) |
+| `uv` | **Ready** (`0.13.10`, `WinGet\Links\uv.exe`) | Manages `E:\colossus-ml-venv` (`Python 3.12.10` + `torch 2.6.0+cu124` + `torchaudio 2.6.0+cu124`) |
+| ComfyUI | **Cloned** (`E:\ComfyUI`) | Weights awaiting HF Hub proxy/download |
+| Blender | *Deferred (download stalled ~10 KB/s)* | Portable zip / mirror pending if needed for mesh decimation (`trimesh` covers L1/L2 dioramas now) |
 
 ## 3. Spike Results
 
@@ -46,10 +46,30 @@ Measured on the dev machine before Phase 3 execution. Budgets in Phases 7–8 re
 - **Plate compression (`16` beats / `8 s` @ 4K 10-bit):** `rgb.mkv = 1.95 MB`, `gbuff.mkv = 1.77 MB` (`4.17 s` total gen+NVENC). Beat-warp Beat 4 error @ `105`/`120`/`136 BPM`: `0.000 ms`.
 
 ### Spike C: Upscaling & Frame-Rate Bake-Off + Cover-Comes-Alive
-- *Pending.*
+- **Verdict: GO** (`spikes/spike-c-upscale/README.md`).
+- **Warm lit UE `5.8.4` `1440p` (`TS=4`, `30f`):** **`9.21 s`** (`0.307 s/frame`, `88.86 s` wall incl. UE boot) vs `1080p` `78.93 s` (`0.658 s/f`, initial lit compile).
+- **Upscaling to `4K` (`3840×2160`):**
+  - CUDA GPU Bicubic-CAS (`RTX 3080`): **`11.44 ms/f` (`1440p→4K`)**, `12.73 ms/f` (`1080p→4K`), `653.9 MiB` VRAM, `PSNR = 41.18 dB` (`41.77 dB` Lanczos).
+  - CPU Lanczos: `19.43 ms/f` (`1080p→4K`), `21.68 ms/f` (`1440p→4K`).
+  - **Locked default preset:** **`1440p@30fps → 4K GPU-CAS / TSR`** (visibly crisper bevels/text in `upscale_crop_compare.png`), falling back to `1080p@30fps → 4K` under queue deadline pressure.
+- **`30 → 60 fps` optical flow & NVENC:** OpenCV DIS flow = `96.1 ms/f`; 1s 4K 10-bit HEVC = `1.11 s` / `1.24 MB` (`30 fps`) vs `1.61 s` / `1.83 MB` (`60 fps`). Live WGSL frame-blending makes offline `60 fps` RIFE optional.
+- **Cover-Comes-Alive (CUDA):** **`MiDaS DPT_SwinV2_T_256`** (`dpt_swin2_tiny_256.pt`, `164.2 MB`) loads in `2.84 s`, runs in **`15.7–16.3 ms`** warm (`254.5 MiB` VRAM), and exports `72,962`-tri `.glb` displacement dioramas (`1.43 MB`) in `34.3–101.7 ms`. (`Depth-Anything-V2-Small-hf`, `TRELLIS.2`, and Blender installer blocked/throttled without proxy.)
 
 ### Spike D: Music + Vision Models (`ml-sidecar`)
-- *Pending.*
+- **Verdict: GO (Audio pipeline)** (`spikes/spike-d-ml/README.md`).
+- **4-minute (`240 s`) 128 BPM track on RTX 3080 (`E:\colossus-ml-venv`, `torch 2.6.0+cu124`):**
+  - `HTDemucs` (4 stems, CUDA): **`35.31 s`** (`0.147x` realtime), **`548.8 MiB`** peak VRAM.
+  - `Beat This!` (`final0.ckpt`, CUDA): **`1.01 s`** (`0.29 s` load, `513` beats / `488` downbeats), **`260.7 MiB`** peak VRAM.
+  - `librosa.beat.beat_track` (CPU): **`11.49 s`** (`129.2 BPM`).
+  - **Total measured audio analysis:** **`47.81 s`** (`19.9%` of 240 s track) — strictly inside `<= 60 s` (`25%`) Go bar.
+- **Vision / Diffusion budget:** `MiDaS DPT_SwinV2_T_256` **`86.9 ms`** (`249.6 MiB` VRAM); `1024×1024` FP16 4-step Diffusion UNet **`0.623 s`** (`1926.8 MiB` VRAM).
+- **Network caveat:** HF Hub Xet/LFS CDN timed out from this network without VPN/proxy (`LAION-CLAP`, `Qwen2.5-VL`, `FLUX.1`, `TRELLIS.2` deferred until proxy/manual model drop; `D:\Ollama` already caches `gemma-4-12B-it-GGUF`).
 
 ### Spike E: Sharing RTX 3080 (Live Stage + Background Studio)
-- *Pending.*
+- **Verdict: GO WITH LEASE TIERS** (`spikes/spike-e-gpu-share/README.md`).
+- **Live 4K Go WebGPU Stage (`120 Hz` loop w/ 1-slot `33 MB` upload / 4f, `BELOW_NORMAL_PRIORITY_CLASS` Studio jobs):**
+  - Stage Baseline alone: `p50 = 0.52 ms`, `p95 = 5.03 ms`, `p99 = 5.88 ms`, `683 MiB` peak VRAM.
+  - Stage + `HTDemucs` (`15.36 s`): `p50 = 0.52 ms`, `p95 = 7.29 ms`, `p99 = 12.61 ms`, `1703 MiB` peak VRAM (**60 Hz safe; pause during 120 Hz drops**).
+  - Stage + `1024²` Diffusion UNet (`45%` VRAM cap, `24.45 s`): `p50 = 1.02 ms`, `p95 = 7.59 ms`, `p99 = 8.61 ms`, `2968 MiB` peak VRAM (**60 Hz safe & near-120 Hz safe in non-drop sections**).
+  - Stage + Headless UE `5.8.4` MRQ (`1080p TS=4`, `51.47 s`): `p50 = 0.52 ms`, `p95 = 12.55 ms`, `p99 = 15.64 ms`, `2791 MiB` peak VRAM (**60 Hz safe; reserve for calm sections or Idle Screensaver Studio when running 120 Hz**).
+- **Stage Live VRAM Ceiling:** `< 1.0 GB` compositor-only (~`1.5–2.5 GB` with Phase 2 particles/haze), leaving `~9+ GB` headroom on RTX 3080 12 GB.

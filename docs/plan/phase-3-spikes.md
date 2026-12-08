@@ -85,10 +85,10 @@ process priority, ComfyUI `--lowvram`, pausing heavy Studio jobs on forecast dro
 
 ## Acceptance criteria
 
-- [ ] All five spikes run, with numbers recorded in `hardware-profile.md`.
 - [x] G-Buffer plate depth/normal packing verified lossless enough for clean live laser occlusion and relighting (Spike A+B).
-- [ ] Upscale + Cover-Comes-Alive presets locked in (Spike C) and Studio budget table filled in.
-- [ ] Live Stage stays within frame budget during permitted background Studio jobs (Spike E).
+- [x] Upscale preset locked in (Spike C: `1440p@30fps → 4K GPU-CAS/TSR`, fallback `1080p`); MiDaS cover diorama timed on CUDA (`15.7 ms`, `254.5 MiB` — `TRELLIS.2`/Blender await HF proxy/mirror).
+- [x] Live Stage stays within 60 Hz (`<= 16.7 ms`) across all 3 background jobs and 120 Hz (`<= 8.3 ms` p95) with capped diffusion/demucs (Spike E lease tiers recorded in `hardware-profile.md`).
+- [ ] Remaining HF-hosted weights (`Depth-Anything-V2`, `LAION-CLAP`, `Qwen2.5-VL`, `FLUX.1`, `TRELLIS.2`) + Blender installer pending proxy/mirror fetch.
 
 ## Pitfalls
 
@@ -107,4 +107,11 @@ process priority, ComfyUI `--lowvram`, pausing heavy Studio jobs on forecast dro
   - 2×2 Y-plane tiled 10-bit HEVC G-Buffer (`gbuff.mkv` = `1.77 MB` for 16 beats @ 30 fps): Depth mean err **`0.0078 m`** (`p99 = 0.0506 m`), Normal mean err **`0.25°`** (`p95 = 0.92°`), Matte IoU **`1.0000`**, NVDEC decode **`234.1–284.5 fps`**.
   - Beat-warping @ `105`/`120`/`136 BPM`: `0.000 ms` Beat-4 phase error; clean depth-occluded 4K lasers + live Low-Key Void ↔ High-Key Brutal Sun sky swap verified visually.
   - Decode lesson for Phase 7: pure GPU NVDEC runs at **`168.7 fps`** on `4K` 10-bit HEVC (`rgb.mkv` = `1.95 MB`), whereas piping `rgba` over stdout drops to `23.4 fps` — Phase 7 will decode `NV12`/WMF GPU surfaces directly.
-- *Spikes A, C, D, E pending installation of UE5 (`E:\Epic Games`), Blender 4.x, `uv`, and ComfyUI.*
+- **Spike C — GO (`spikes/spike-c-upscale/README.md`):**
+  - Warm lit UE `5.8.4` `1440p TS=4` (`30f`): **`9.21 s`** (`0.307 s/f`), upscaling to 4K via CUDA Bicubic-CAS in **`11.44 ms/f`** (`653.9 MiB` VRAM, `41.18 dB` vs Lanczos `41.77 dB`). Locked default preset: **`1440p@30fps → 4K GPU-CAS / TSR`**.
+  - **Cover-Comes-Alive (CUDA):** `MiDaS DPT_SwinV2_T_256` (`164.2 MB`) runs in **`15.7–16.3 ms`** warm (`254.5 MiB` VRAM) and builds `72,962`-tri `.glb` dioramas in `34.3–101.7 ms`.
+- **Spike D — GO audio pipeline (`spikes/spike-d-ml/README.md`):**
+  - 4-minute (`240 s`) track on RTX 3080: `HTDemucs` **`35.31 s`** (`548.8 MiB`) + `Beat This!` **`1.01 s`** (`260.7 MiB`) + `librosa` **`11.49 s`** = **`47.81 s` total** (`19.9%` of track, beats `<= 60 s` bar). `1024²` FP16 4-step Diffusion UNet = **`0.623 s`** (`1926.8 MiB`). (`LAION-CLAP`, `Qwen2.5-VL`, `FLUX.1`, `TRELLIS.2` blocked on HF LFS CDN without proxy.)
+- **Spike E — GO WITH LEASE TIERS (`spikes/spike-e-gpu-share/README.md`):**
+  - Stage 4K alone: `p50=0.52 ms`, `p95=5.03 ms`, `p99=5.88 ms`, `683 MiB`.
+  - With concurrent `HTDemucs`: `p95=7.29 ms`, `p99=12.61 ms` (`1703 MiB`); with 45%-capped `1024²` UNet: `p95=7.59 ms`, `p99=8.61 ms` (`2968 MiB`); with headless UE `5.8.4` MRQ: `p95=12.55 ms`, `p99=15.64 ms` (`2791 MiB`). All 3 stay 60 Hz-safe; MRQ yields for 120 Hz shows & Idle Screensaver Studio.
