@@ -468,7 +468,9 @@ func main() {
 	rendererBackend := flag.String("renderer", "wgpu", "renderer backend: wgpu (default) or ebiten (requires -tags legacy)")
 	replayPath := flag.String("replay", "", "run visuals from a WAV file instead of loopback capture")
 	testPattern := flag.String("testpattern", "", "optional test pattern (e.g. 'ramp' for 0-5% gray ramp)")
-	qualityTier := flag.String("tier", "Auto", "quality tier: Auto, Low, Medium, High, Ultra")
+	qualityTier := flag.String("tier", "Ultra", "quality tier: Auto, Low, Medium, High, Ultra")
+	winWidth := flag.Int("width", 1920, "window width in physical pixels")
+	winHeight := flag.Int("height", 1080, "window height in physical pixels")
 	vsync := flag.Bool("vsync", true, "enable vertical sync frame pacing")
 	worldFlag := flag.String("world", "auto", "active world: auto (v2 Show Engine, default), colossus, monolith, organism, or constellation")
 	worldFile := flag.String("world-file", "shows/worlds/chrome_colossus.yaml", "path to world YAML file for look-dev and presets")
@@ -503,8 +505,8 @@ func main() {
 	}
 
 	if err := r.Init(render.Config{
-		Width:       1280,
-		Height:      720,
+		Width:       *winWidth,
+		Height:      *winHeight,
 		Title:       "Audio-Visualizer (Colossus WebGPU HDR Engine)",
 		VSync:       *vsync,
 		QualityTier: *qualityTier,

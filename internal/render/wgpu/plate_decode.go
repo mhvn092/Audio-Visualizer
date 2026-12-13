@@ -123,8 +123,8 @@ func (r *PlateRingBuffer) SampleBeatPair(canonicalBeat float32) (frameA int, fra
 	return fA, fB, frac
 }
 
-// DecodeHardwareNVDEC asynchronously decodes a rolling window of rgb.mkv + gbuff.mkv using
-// FFmpeg CUDA NVDEC (falling back cleanly to software decode when CUDA ffmpeg unavailable).
+// DecodeHardwareNVDEC asynchronously decodes the plate frames (up to 240 frames) of rgb.mkv + gbuff.mkv
+// into host ring slots using FFmpeg CUDA NVDEC (falling back cleanly to software decode if CUDA yields 0 frames).
 func (r *PlateRingBuffer) DecodeHardwareNVDEC(ctx context.Context, rgbPath, gbuffPath string, startFrame int) error {
 	t0 := time.Now()
 	if _, err := os.Stat(rgbPath); err != nil {
@@ -134,68 +134,78 @@ func (r *PlateRingBuffer) DecodeHardwareNVDEC(ctx context.Context, rgbPath, gbuf
 		return fmt.Errorf("gbuff plate missing: %w", err)
 	}
 
+	targetFrames := r.manifest.Frames
+	if targetFrames <= 0 {
+		targetFrames = r.maxSlots
+	}
+	if targetFrames > 240 {
+		targetFrames = 240
+	}
+
 	rgbBytesPerFrame := r.manifest.Width * r.manifest.Height * 4
 	gbBytesPerTileFrame := r.manifest.GBuffWidth * 2 * r.manifest.GBuffHeight * 2 * 2 // 2x2 gray16le packed
 
-	cmdRGB := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
-		"-hwaccel", "cuda", "-i", rgbPath,
-		"-frames:v", fmt.Sprintf("%d", startFrame+r.maxSlots),
-		"-f", "rawvideo", "-pix_fmt", "rgba", "-")
-	rgbOut, err := cmdRGB.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmdRGB.Start(); err != nil {
-		return fmt.Errorf("start ffmpeg rgb: %w", err)
+	decodeStream := func(path, pixFmt string, frameBytes int, maxCount int, useCUDA bool) ([][]byte, error) {
+		args := []string{"-hide_banner", "-loglevel", "error"}
+		if useCUDA {
+			args = append(args, "-hwaccel", "cuda")
+		}
+		args = append(args, "-i", path,
+			"-frames:v", fmt.Sprintf("%d", startFrame+maxCount),
+			"-f", "rawvideo", "-pix_fmt", pixFmt, "-")
+
+		cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+		outPipe, err := cmd.StdoutPipe()
+		if err != nil {
+			return nil, err
+		}
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+
+		frames := make([][]byte, 0, maxCount)
+		scratch := make([]byte, frameBytes)
+		idx := 0
+		for len(frames) < maxCount {
+			if _, err := io.ReadFull(outPipe, scratch); err != nil {
+				break
+			}
+			if idx >= startFrame {
+				cp := make([]byte, frameBytes)
+				copy(cp, scratch)
+				frames = append(frames, cp)
+			}
+			idx++
+		}
+		_ = cmd.Wait()
+		return frames, nil
 	}
 
-	rgbFrames := make([][]byte, 0, r.maxSlots)
-	scratch := make([]byte, rgbBytesPerFrame)
-	idx := 0
-	for len(rgbFrames) < r.maxSlots {
-		if _, err := io.ReadFull(rgbOut, scratch); err != nil {
-			break
+	rgbFrames, err := decodeStream(rgbPath, "rgba", rgbBytesPerFrame, targetFrames, true)
+	if err != nil || len(rgbFrames) == 0 {
+		rgbFrames, err = decodeStream(rgbPath, "rgba", rgbBytesPerFrame, targetFrames, false)
+		if err != nil {
+			return fmt.Errorf("ffmpeg rgb decode: %w", err)
 		}
-		if idx >= startFrame {
-			cp := make([]byte, rgbBytesPerFrame)
-			copy(cp, scratch)
-			rgbFrames = append(rgbFrames, cp)
-		}
-		idx++
-	}
-	_ = cmdRGB.Wait()
-
-	cmdGB := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
-		"-hwaccel", "cuda", "-i", gbuffPath,
-		"-frames:v", fmt.Sprintf("%d", startFrame+r.maxSlots),
-		"-f", "rawvideo", "-pix_fmt", "gray16le", "-")
-	gbOut, err := cmdGB.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmdGB.Start(); err != nil {
-		return fmt.Errorf("start ffmpeg gbuff: %w", err)
 	}
 
-	gbFrames := make([][]byte, 0, r.maxSlots)
-	gbScratch := make([]byte, gbBytesPerTileFrame)
-	idx = 0
-	for len(gbFrames) < len(rgbFrames) {
-		if _, err := io.ReadFull(gbOut, gbScratch); err != nil {
-			break
+	gbRawFrames, err := decodeStream(gbuffPath, "gray16le", gbBytesPerTileFrame, len(rgbFrames), true)
+	if err != nil || len(gbRawFrames) == 0 {
+		gbRawFrames, err = decodeStream(gbuffPath, "gray16le", gbBytesPerTileFrame, len(rgbFrames), false)
+		if err != nil {
+			return fmt.Errorf("ffmpeg gbuff decode: %w", err)
 		}
-		if idx >= startFrame {
-			packed := unpack2x2Gray16ToRGBA16F(gbScratch, r.manifest.GBuffWidth, r.manifest.GBuffHeight)
-			gbFrames = append(gbFrames, packed)
-		}
-		idx++
 	}
-	_ = cmdGB.Wait()
 
 	n := len(rgbFrames)
-	if len(gbFrames) < n {
-		n = len(gbFrames)
+	if len(gbRawFrames) < n {
+		n = len(gbRawFrames)
 	}
+	gbFrames := make([][]byte, n)
+	for i := 0; i < n; i++ {
+		gbFrames[i] = unpack2x2Gray16ToRGBA16F(gbRawFrames[i], r.manifest.GBuffWidth, r.manifest.GBuffHeight)
+	}
+
 	r.mu.Lock()
 	r.slots = r.slots[:0]
 	for i := 0; i < n; i++ {

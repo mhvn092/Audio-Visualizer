@@ -72,9 +72,9 @@ fn octDecode(e: vec2<f32>) -> vec3<f32> {
 
 fn evalBackdrop(uv: vec2<f32>, rd: vec3<f32>) -> vec3<f32> {
     if (u.backdropMode < 0.5) {
-        // Low-key Void with subtle floor horizon bounce
-        let horizon = exp(-abs(uv.y - 0.72) * 14.0) * 0.025;
-        return u.bgColor.rgb * 0.08 + u.accentColor.rgb * horizon;
+        // True concert-stage void with subtle floor horizon bounce
+        let horizon = exp(-abs(uv.y - 0.78) * 22.0) * 0.018;
+        return vec3<f32>(0.004, 0.005, 0.008) + u.accentColor.rgb * horizon;
     }
     if (u.backdropMode > 1.5) {
         // Mist mode (paper / fog depth veil)
@@ -98,32 +98,34 @@ fn evalBackdrop(uv: vec2<f32>, rd: vec3<f32>) -> vec3<f32> {
 }
 
 fn evalDepthOccludedOptics(uv: vec2<f32>, heroViewZ: f32, hasForeground: bool) -> vec3<f32> {
-    let beamViewZ = 6.25;
+    // Interleave beams behind the foreground hero (~9.4-10.8m) and in front of far architecture (12-16m)
+    let beamViewZ = 11.4;
     if (hasForeground && heroViewZ < beamViewZ) {
         return vec3<f32>(0.0);
     }
 
     var acc = vec3<f32>(0.0);
     let beamCol = u.accentColor.rgb;
-    for (var b = -3; b <= 3; b = b + 1) {
+    let coreCol = mix(beamCol, vec3<f32>(1.0, 0.98, 0.96), 0.72);
+    for (var b = -4; b <= 4; b = b + 1) {
         let fb = f32(b);
-        let origin = vec2<f32>(0.5 + fb * 0.018, 0.15);
-        let angle = fb * 0.20 + sin(u.laserSweep + fb * 0.35) * 0.16;
+        let origin = vec2<f32>(0.5 + fb * 0.012, 0.06);
+        let angle = fb * 0.175 + sin(u.laserSweep + fb * 0.31) * 0.12;
         let dir = vec2<f32>(sin(angle), cos(angle));
         let delta = uv - origin;
         let proj = dot(delta, dir);
         if (proj > 0.0) {
             let perp = abs(delta.x * dir.y - delta.y * dir.x);
-            let beamWidth = 0.0018 + proj * 0.012;
-            let core = exp(-(perp * perp) / (beamWidth * beamWidth * 0.22));
-            let scatter = exp(-perp / (beamWidth * 2.8)) * 0.26;
-            let falloff = exp(-proj * 1.45);
-            let gain = (0.30 + 0.95 * u.laserGain + 0.65 * u.snareFlash);
-            acc += beamCol * (core * 0.90 + scatter) * falloff * gain;
+            let beamWidth = 0.0009 + proj * 0.0055;
+            let core = exp(-(perp * perp) / (beamWidth * beamWidth * 0.18));
+            let scatter = exp(-perp / (beamWidth * 2.4)) * 0.16;
+            let falloff = exp(-proj * 1.25) * smoothstep(0.0, 0.03, proj);
+            let gain = (0.35 + 1.05 * u.laserGain + 0.60 * u.snareFlash);
+            acc += (coreCol * core * 1.15 + beamCol * scatter) * falloff * gain;
         }
     }
-    let hazeRad = length((uv - vec2<f32>(0.5, 0.45)) * vec2<f32>(u.aspect, 1.0));
-    acc += beamCol * (0.08 + 0.14 * u.hazeDensity) * exp(-hazeRad * 2.1);
+    let hazeRad = length((uv - vec2<f32>(0.5, 0.42)) * vec2<f32>(u.aspect, 1.0));
+    acc += beamCol * (0.045 + 0.10 * u.hazeDensity) * exp(-hazeRad * 2.6);
     return acc;
 }
 
@@ -133,13 +135,18 @@ fn agxTonemap(x: vec3<f32>) -> vec3<f32> {
         vec3<f32>(0.0784335999999992, 0.878468636469772, 0.0784336),
         vec3<f32>(0.0792237451477643, 0.0791661274605434, 0.879142973793104)
     );
-    var v = max(x, vec3<f32>(0.0));
-    v = log2(max(m1 * v, vec3<f32>(1e-5)));
+    let mInv = mat3x3<f32>(
+        vec3<f32>(1.19687900512017, -0.0528968517574562, -0.0529716355144438),
+        vec3<f32>(-0.0980208811401368, 1.15190312990417, -0.0980434501171241),
+        vec3<f32>(-0.0990297440797205, -0.0989611768448433, 1.15107367264116)
+    );
+    var v = max(x, vec3<f32>(1e-6));
+    v = log2(max(m1 * v, vec3<f32>(1e-6)));
     v = clamp((v + 12.47393) / (4.026069 + 12.47393), vec3<f32>(0.0), vec3<f32>(1.0));
     let v2 = v * v;
     let v4 = v2 * v2;
     v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
-    return clamp(pow(max(v, vec3<f32>(0.0)), vec3<f32>(2.2)), vec3<f32>(0.0), vec3<f32>(1.0));
+    return clamp(mInv * v, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 fn blueHash(p: vec2<f32>) -> f32 {
@@ -150,8 +157,13 @@ fn blueHash(p: vec2<f32>) -> f32 {
 fn fs_stage_comp(in: VSOut) -> @location(0) vec4<f32> {
     let uv = in.uv;
     let w = u.blendAlpha * u.blendAlpha * (3.0 - 2.0 * u.blendAlpha);
-    let colA = pow(textureSampleLevel(rgbA, sampLin, uv, 0.0).rgb, vec3<f32>(2.2));
-    let colB = pow(textureSampleLevel(rgbB, sampLin, uv, 0.0).rgb, vec3<f32>(2.2));
+    let dims = vec2<f32>(textureDimensions(rgbA));
+    let texel = 1.0 / max(dims, vec2<f32>(1.0));
+
+    let sA = textureSampleLevel(rgbA, sampLin, uv, 0.0).rgb;
+    let sB = textureSampleLevel(rgbB, sampLin, uv, 0.0).rgb;
+    let colA = pow(sA, vec3<f32>(2.2));
+    let colB = pow(sB, vec3<f32>(2.2));
 
     let gA = textureSampleLevel(gbA, sampNear, uv, 0.0);
     let gB = textureSampleLevel(gbB, sampNear, uv, 0.0);
@@ -168,34 +180,48 @@ fn fs_stage_comp(in: VSOut) -> @location(0) vec4<f32> {
     let rd = normalize(vec3<f32>(ndc.x * u.aspect * tanHalf, ndc.y * tanHalf, -1.0));
 
     let backdrop = evalBackdrop(uv, rd);
-    var heroCol = mix(colA, colB, w) * u.dimFactor;
+    var heroCol = mix(colA, colB, w);
+    if (hasFg) {
+        // Subtle 5-tap unsharp crispness for razor-sharp chrome bevels
+        let n0 = pow(textureSampleLevel(rgbA, sampLin, uv + vec2<f32>(texel.x, 0.0), 0.0).rgb, vec3<f32>(2.2));
+        let n1 = pow(textureSampleLevel(rgbA, sampLin, uv - vec2<f32>(texel.x, 0.0), 0.0).rgb, vec3<f32>(2.2));
+        let n2 = pow(textureSampleLevel(rgbA, sampLin, uv + vec2<f32>(0.0, texel.y), 0.0).rgb, vec3<f32>(2.2));
+        let n3 = pow(textureSampleLevel(rgbA, sampLin, uv - vec2<f32>(0.0, texel.y), 0.0).rgb, vec3<f32>(2.2));
+        let blurA = (n0 + n1 + n2 + n3) * 0.25;
+        heroCol = max(heroCol + (colA - blurA) * 0.25, vec3<f32>(0.0));
+    }
+    heroCol *= u.dimFactor;
     if (hasFg) {
         let n = octDecode(g.gb);
         let v = -rd;
         let fresnel = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+        let baseLuma = dot(heroCol, vec3<f32>(0.2126, 0.7152, 0.0722));
+        // Keep deep stage blacks (obsidian pillars & wet floor) dark while relighting chrome & edges
+        let floorMask = 1.0 - smoothstep(0.90, 0.99, n.y);
+        let specMask = clamp(baseLuma * 2.5 + fresnel * 0.45, 0.04, 1.0) * floorMask;
 
         let kickDir = normalize(vec3<f32>(0.65, 0.55, 0.45));
         let kickDiff = max(dot(n, kickDir), 0.0);
-        let kickSpec = pow(max(dot(n, normalize(kickDir + v)), 0.0), 32.0);
-        heroCol += u.keyColor.rgb * (kickDiff * 0.35 + kickSpec * 0.80) * u.keyColor.w * u.relightGain;
+        let kickSpec = pow(max(dot(n, normalize(kickDir + v)), 0.0), 40.0);
+        heroCol += u.keyColor.rgb * (kickDiff * 0.14 + kickSpec * 0.90) * u.keyColor.w * u.relightGain * specMask;
 
         let laserDir = normalize(vec3<f32>(sin(u.laserSweep) * 0.85, 0.25, -0.65));
-        let laserRim = max(dot(n, laserDir), 0.0) * (0.35 + 0.65 * fresnel);
-        heroCol += u.rimColor.rgb * laserRim * u.rimColor.w * (0.35 + 0.85 * u.laserGain) * u.relightGain;
+        let laserRim = max(dot(n, laserDir), 0.0) * (0.25 + 0.75 * fresnel);
+        heroCol += u.rimColor.rgb * laserRim * u.rimColor.w * (0.35 + 0.85 * u.laserGain) * u.relightGain * floorMask;
 
-        let bounce = (n.y * 0.5 + 0.5) * u.bgColor.rgb * 0.35;
-        heroCol += bounce * (0.7 + 0.3 * fresnel);
+        let bounce = (n.y * 0.5 + 0.5) * u.bgColor.rgb * 0.08 * specMask;
+        heroCol += bounce * (0.5 + 0.5 * fresnel);
     }
 
     var hdr = mix(backdrop, heroCol, smoothstep(0.15, 0.75, matte) * u.bgColor.w);
     hdr += evalDepthOccludedOptics(uv, viewZ, hasFg);
-    hdr += u.accentColor.rgb * (u.snareFlash * 0.35);
+    hdr += u.accentColor.rgb * (u.snareFlash * 0.28);
 
     let evScale = exp2(u.exposureEV);
-    var ldr = pow(agxTonemap(hdr * evScale), vec3<f32>(1.0 / 2.2));
+    var ldr = agxTonemap(hdr * evScale);
     ldr = clamp((ldr - vec3<f32>(0.5)) * u.contrast + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
 
-    let grain = (blueHash(in.pos.xy + vec2<f32>(u.beatPos * 13.0, 7.0)) - 0.5) * u.accentColor.w * 0.06;
+    let grain = (blueHash(in.pos.xy + vec2<f32>(u.beatPos * 13.0, 7.0)) - 0.5) * u.accentColor.w * 0.04;
     let dither = (blueHash(in.pos.xy) + blueHash(in.pos.xy + vec2<f32>(17.0, 31.0)) - 1.0) / 255.0;
     ldr = clamp(ldr + vec3<f32>(dither + grain), vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(ldr, 1.0);

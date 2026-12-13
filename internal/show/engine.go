@@ -231,15 +231,15 @@ func (e *Engine) seedSpikeACanonicalPlate() {
 	rawRGB, _ := os.ReadFile(rgbP)
 	rawGB, _ := os.ReadFile(gbP)
 	rawMan, _ := os.ReadFile(manP)
-	vk := vault.ComputeKey("ue5_spike_a", "5.8.4", "chrome_colossus_void", nil)
+	vk := vault.ComputeKey("ue5_anyma_colossus", "5.8.4-anyma-v2", "chrome_colossus_cathedral", nil)
 	_ = e.vlt.Put(vault.EntryMeta{
 		Key:          vk,
 		Kind:         vault.KindPlate,
 		Generator:    "UnrealEditor-Cmd 5.8.4",
-		Model:        "Hero-in-the-Void",
+		Model:        "Anyma-Chrome-Colossus-Cathedral",
 		Licence:      "internal",
 		FamilyID:     "chrome_cathedral",
-		QualityScore: 0.95,
+		QualityScore: 0.98,
 		Pinned:       true,
 	}, map[string][]byte{
 		"rgb.mkv":    rawRGB,
@@ -251,7 +251,7 @@ func (e *Engine) seedSpikeACanonicalPlate() {
 		FamilyID:     "chrome_cathedral",
 		Archetype:    "chrome_colossus",
 		CanonicalBPM: 120,
-		Bars:         16,
+		Bars:         2,
 		VaultKey:     vk,
 	})
 }

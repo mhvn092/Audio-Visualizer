@@ -18,22 +18,23 @@ class ColossusSpikeAExecutor(unreal.MoviePipelinePythonHostExecutor):
         (_, _, cmd_params) = unreal.SystemLibrary.parse_command_line(
             unreal.SystemLibrary.get_command_line()
         )
-        seq_path = cmd_params.get("LevelSequence", "/Game/SpikeA/HeroVoidSeq.HeroVoidSeq")
-        res_x = int(cmd_params.get("ResX", "1920"))
-        res_y = int(cmd_params.get("ResY", "1080"))
+        seq_path = cmd_params.get("LevelSequence", "/Game/AnymaStage/ColossusCathedralSeq.ColossusCathedralSeq")
+        map_path = cmd_params.get("Map", "/Game/AnymaStage/ColossusCathedralMap.ColossusCathedralMap")
+        res_x = int(cmd_params.get("ResX", "2560"))
+        res_y = int(cmd_params.get("ResY", "1440"))
         frames = int(cmd_params.get("Frames", "120"))
         spatial = int(cmd_params.get("Spatial", "1"))
         temporal = int(cmd_params.get("Temporal", "4"))
-        variant = cmd_params.get("Variant", "exr_1080p")
+        variant = cmd_params.get("Variant", "exr_anyma_1440p")
         proj_dir = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()).rstrip("/")
         out_dir = cmd_params.get("OutDir", f"{proj_dir}/out/{variant}")
 
-        unreal.log(f"[SpikeA] Configuring MRQ job: {res_x}x{res_y}, {frames}f @30fps, SS={spatial}, TS={temporal}, Out={out_dir}")
+        unreal.log(f"[SpikeA] Configuring MRQ job: map={map_path} seq={seq_path} {res_x}x{res_y}, {frames}f @30fps, SS={spatial}, TS={temporal}, Out={out_dir}")
 
         self.spikeQueue = unreal.new_object(unreal.MoviePipelineQueue, outer=self)
         job = self.spikeQueue.allocate_new_job(unreal.MoviePipelineExecutorJob)
         job.sequence = unreal.SoftObjectPath(seq_path)
-        job.map = unreal.SoftObjectPath("/Game/SpikeA/HeroVoidMap.HeroVoidMap")
+        job.map = unreal.SoftObjectPath(map_path)
 
         cfg = job.get_configuration()
 

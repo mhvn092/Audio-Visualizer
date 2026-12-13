@@ -11,31 +11,54 @@ import (
 )
 
 var (
-	user32               = windows.NewLazySystemDLL("user32.dll")
-	kernel32             = windows.NewLazySystemDLL("kernel32.dll")
-	procRegisterClassExW = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW  = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW   = user32.NewProc("DefWindowProcW")
-	procDestroyWindow    = user32.NewProc("DestroyWindow")
-	procShowWindow       = user32.NewProc("ShowWindow")
-	procSetWindowTextW   = user32.NewProc("SetWindowTextW")
-	procPeekMessageW     = user32.NewProc("PeekMessageW")
-	procTranslateMessage = user32.NewProc("TranslateMessage")
-	procDispatchMessageW = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage  = user32.NewProc("PostQuitMessage")
-	procLoadCursorW      = user32.NewProc("LoadCursorW")
-	procAdjustWindowRect = user32.NewProc("AdjustWindowRectEx")
-	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
-	procQPC              = kernel32.NewProc("QueryPerformanceCounter")
-	procQPF              = kernel32.NewProc("QueryPerformanceFrequency")
-	qpcFreq              int64
+	user32                        = windows.NewLazySystemDLL("user32.dll")
+	kernel32                      = windows.NewLazySystemDLL("kernel32.dll")
+	procRegisterClassExW          = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW           = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW            = user32.NewProc("DefWindowProcW")
+	procDestroyWindow             = user32.NewProc("DestroyWindow")
+	procShowWindow                = user32.NewProc("ShowWindow")
+	procSetWindowTextW            = user32.NewProc("SetWindowTextW")
+	procPeekMessageW              = user32.NewProc("PeekMessageW")
+	procTranslateMessage          = user32.NewProc("TranslateMessage")
+	procDispatchMessageW          = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage           = user32.NewProc("PostQuitMessage")
+	procLoadCursorW               = user32.NewProc("LoadCursorW")
+	procAdjustWindowRect          = user32.NewProc("AdjustWindowRectEx")
+	procSetProcessDpiAwarenessCtx = user32.NewProc("SetProcessDpiAwarenessContext")
+	procSetProcessDPIAware        = user32.NewProc("SetProcessDPIAware")
+	procGetSystemMetrics          = user32.NewProc("GetSystemMetrics")
+	procMonitorFromWindow         = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW           = user32.NewProc("GetMonitorInfoW")
+	procGetWindowLongPtrW         = user32.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtrW         = user32.NewProc("SetWindowLongPtrW")
+	procGetWindowRect             = user32.NewProc("GetWindowRect")
+	procSetWindowPos              = user32.NewProc("SetWindowPos")
+	procGetModuleHandleW          = kernel32.NewProc("GetModuleHandleW")
+	procQPC                       = kernel32.NewProc("QueryPerformanceCounter")
+	procQPF                       = kernel32.NewProc("QueryPerformanceFrequency")
+	qpcFreq                       int64
 )
 
 func init() {
+	// Enable Per-Monitor DPI Awareness v2 so Windows DWM never bilinearly stretches the swapchain.
+	// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (DPI_AWARENESS_CONTEXT)-4
+	const dpiContextPerMonitorAwareV2 = ^uintptr(3)
+	ret, _, _ := procSetProcessDpiAwarenessCtx.Call(dpiContextPerMonitorAwareV2)
+	if ret == 0 {
+		_, _, _ = procSetProcessDPIAware.Call()
+	}
+
 	procQPF.Call(uintptr(unsafe.Pointer(&qpcFreq)))
 	if qpcFreq <= 0 {
 		qpcFreq = 10000000
 	}
+}
+
+func primaryScreenSize() (int, int) {
+	w, _, _ := procGetSystemMetrics.Call(0) // SM_CXSCREEN
+	h, _, _ := procGetSystemMetrics.Call(1) // SM_CYSCREEN
+	return int(w), int(h)
 }
 
 func qpcNow() int64 {
@@ -49,12 +72,18 @@ func qpcSinceMs(start int64) float64 {
 }
 
 const (
-	wsOverlappedWindow = 0x00CF0000
-	wsVisible          = 0x10000000
-	cwUseDefault       = 0x80000000
-	swShow             = 5
-	pmRemove           = 0x0001
-	wmDestroy          = 0x0002
+	wsOverlappedWindow   = 0x00CF0000
+	wsPopup              = 0x80000000
+	wsVisible            = 0x10000000
+	cwUseDefault         = 0x80000000
+	swShow               = 5
+	pmRemove             = 0x0001
+	gwlStyle             = ^uintptr(15) // -16
+	monitorDefaultToNear = 2
+	swpFrameChanged      = 0x0020
+	swpNoZOrder          = 0x0004
+	swpNoOwnerZOrder     = 0x0200
+	wmDestroy            = 0x0002
 	wmSize             = 0x0005
 	wmEraseBkgnd       = 0x0014
 	wmClose            = 0x0010
@@ -176,10 +205,20 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	return ret
 }
 
+type monitorInfo struct {
+	cbSize    uint32
+	rcMonitor rect
+	rcWork    rect
+	dwFlags   uint32
+}
+
 type win32Window struct {
-	hinstance uintptr
-	hwnd      uintptr
-	msg       winMsg
+	hinstance  uintptr
+	hwnd       uintptr
+	msg        winMsg
+	fullscreen bool
+	savedStyle uintptr
+	savedRect  rect
 }
 
 func createWin32Window(title string, width, height int) (*win32Window, error) {
@@ -254,7 +293,58 @@ func (w *win32Window) pollInput() render.InputEvents {
 	}
 	ev := pendingInput
 	pendingInput = render.InputEvents{Quit: ev.Quit}
+	if ev.ToggleFullscr {
+		w.toggleFullscreen()
+		// Drain any WM_SIZE generated synchronously by SetWindowPos
+		for {
+			ret, _, _ := procPeekMessageW.Call(uintptr(unsafe.Pointer(&w.msg)), 0, 0, 0, pmRemove)
+			if ret == 0 {
+				break
+			}
+			procTranslateMessage.Call(uintptr(unsafe.Pointer(&w.msg)))
+			procDispatchMessageW.Call(uintptr(unsafe.Pointer(&w.msg)))
+		}
+		if pendingInput.ResizeW > 0 && pendingInput.ResizeH > 0 {
+			ev.ResizeW = pendingInput.ResizeW
+			ev.ResizeH = pendingInput.ResizeH
+			pendingInput.ResizeW = 0
+			pendingInput.ResizeH = 0
+		}
+	}
 	return ev
+}
+
+func (w *win32Window) toggleFullscreen() {
+	if w == nil || w.hwnd == 0 {
+		return
+	}
+	if !w.fullscreen {
+		w.savedStyle, _, _ = procGetWindowLongPtrW.Call(w.hwnd, gwlStyle)
+		procGetWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&w.savedRect)))
+		hMon, _, _ := procMonitorFromWindow.Call(w.hwnd, monitorDefaultToNear)
+		mi := monitorInfo{cbSize: uint32(unsafe.Sizeof(monitorInfo{}))}
+		ok, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi)))
+		if ok == 0 {
+			return
+		}
+		procSetWindowLongPtrW.Call(w.hwnd, gwlStyle, (w.savedStyle&^wsOverlappedWindow)|wsPopup|wsVisible)
+		procSetWindowPos.Call(
+			w.hwnd, 0,
+			uintptr(mi.rcMonitor.left), uintptr(mi.rcMonitor.top),
+			uintptr(mi.rcMonitor.right-mi.rcMonitor.left), uintptr(mi.rcMonitor.bottom-mi.rcMonitor.top),
+			swpNoZOrder|swpNoOwnerZOrder|swpFrameChanged,
+		)
+		w.fullscreen = true
+	} else {
+		procSetWindowLongPtrW.Call(w.hwnd, gwlStyle, w.savedStyle)
+		procSetWindowPos.Call(
+			w.hwnd, 0,
+			uintptr(w.savedRect.left), uintptr(w.savedRect.top),
+			uintptr(w.savedRect.right-w.savedRect.left), uintptr(w.savedRect.bottom-w.savedRect.top),
+			swpNoZOrder|swpNoOwnerZOrder|swpFrameChanged,
+		)
+		w.fullscreen = false
+	}
 }
 
 func (w *win32Window) setTitle(title string) {

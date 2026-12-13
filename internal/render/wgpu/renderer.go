@@ -949,7 +949,7 @@ func (r *WGPURenderer) updateUniforms(f *render.Frame) {
 
 	// CompositeParams (32 bytes)
 	temporalAlpha := float32(0.18)
-	if f.FrameIndex == 0 {
+	if f.FrameIndex == 0 || (r.sdfW == r.width && r.sdfH == r.height) {
 		temporalAlpha = 1.0
 	}
 	transProg := f.TransitionProgress
@@ -988,8 +988,8 @@ func (r *WGPURenderer) updateUniforms(f *render.Frame) {
 	putF32(r.finishData[:], 12, float32(f.FrameIndex))
 	putF32(r.finishData[:], 16, exposure)                           // exposure
 	putF32(r.finishData[:], 20, bloomStrength)                      // energy-conserving bloomStrength
-	putF32(r.finishData[:], 24, 0.0025+f.Features.Onset*0.002)      // chromAb <= 0.5%
-	putF32(r.finishData[:], 28, 0.022)                              // grainStrength
+	putF32(r.finishData[:], 24, 0.0008+f.Features.Onset*0.0006)     // chromAb <= 0.14%
+	putF32(r.finishData[:], 28, 0.012)                              // grainStrength
 	putF32(r.finishData[:], 32, testMode)                           // testMode
 	putF32(r.finishData[:], 36, showHUD)                            // showHUD
 	putF32(r.finishData[:], 40, f.Clock.BeatPhase)                  // beatPhase
@@ -1200,7 +1200,9 @@ func (r *WGPURenderer) Draw(f *render.Frame) (render.Stats, error) {
 	}
 
 	frameMs := qpcSinceMs(frameQPC)
-	r.lastGPUms = gpuMs
+	if sampleGPU && gpuMs > 0 {
+		r.lastGPUms = gpuMs
+	}
 
 	// Update frame percentile ring buffer
 	r.frameRing[r.ringIdx] = frameMs
@@ -1217,8 +1219,8 @@ func (r *WGPURenderer) Draw(f *render.Frame) (render.Stats, error) {
 		r.p99Ms = float32(sub[len(sub)*99/100])
 	}
 
-	// Budget governor check (Task 7)
-	if r.governor.Observe(float32(frameMs), f.DT) {
+	// Budget governor check using actual GPU pass time (never VSync wall-clock wait)
+	if r.lastGPUms > 0 && r.governor.Observe(r.lastGPUms, f.DT) {
 		_ = r.allocateRenderTargets(r.width, r.height, r.governor.RenderScale())
 	}
 

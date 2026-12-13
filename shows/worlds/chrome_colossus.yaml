@@ -167,14 +167,14 @@ particles:
 lens:
   focal_length_mm: 35.0
   sensor_size_mm: [36.0, 24.0]
-  aperture_fstop: 2.0
+  aperture_fstop: 5.6
   focus_distance: 15.0
-  bokeh_strength: 0.35
-  motion_blur: 0.25
-  anamorphic_streak: 0.42
-  halation: 0.18
+  bokeh_strength: 0.06
+  motion_blur: 0.04
+  anamorphic_streak: 0.25
+  halation: 0.08
   exposure: 1.05
-  bloom_strength: 0.16
+  bloom_strength: 0.08
 
 looks:
   ice_white:

@@ -1,8 +1,8 @@
+import argparse
 import json
 import math
 import os
 import subprocess
-import sys
 import time
 
 os.environ["OPENCV_IO_ENABLE_OPENEXR"] = "1"
@@ -28,15 +28,29 @@ def oct_encode_batch(nx: np.ndarray, ny: np.ndarray, nz: np.ndarray):
 
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    exr_dir = os.path.join(base_dir, "out", "exr_1080p")
-    plate_dir = os.path.join(base_dir, "out", "plate")
+    parser = argparse.ArgumentParser(description="Pack UE5 EXR passes into crisp relightable plate")
+    parser.add_argument("--exr-dir", default=os.path.join(base_dir, "out", "exr_anyma_1440p"))
+    parser.add_argument("--out-dir", default=os.path.join(base_dir, "out", "plate"))
+    parser.add_argument("--plate-id", default="ue5_anyma_colossus_cathedral")
+    parser.add_argument("--frames", type=int, default=120)
+    parser.add_argument("--width", type=int, default=2560)
+    parser.add_argument("--height", type=int, default=1440)
+    parser.add_argument("--focal-mm", type=float, default=45.0)
+    parser.add_argument("--near-m", type=float, default=1.0)
+    parser.add_argument("--far-m", type=float, default=18.0)
+    parser.add_argument("--upscale-4k", action="store_true", help="Upscale to 3840x2160 instead of native encoding")
+    args = parser.parse_args()
+
+    exr_dir = args.exr_dir
+    plate_dir = args.out_dir
     os.makedirs(plate_dir, exist_ok=True)
 
-    frames = 120
-    w, h = 1920, 1080
-    gb_w, gb_h = 960, 540
-    near_m, far_m = 1.0, 12.0
-    fov_rad = 2.0 * math.atan(20.25 / (2.0 * 35.0))  # exact UE5 CineCam 35mm on 36x20.25 filmback
+    frames = args.frames
+    w, h = args.width, args.height
+    gb_w, gb_h = w // 2, h // 2
+    out_w, out_h = (3840, 2160) if args.upscale_4k else (w, h)
+    near_m, far_m = args.near_m, args.far_m
+    fov_rad = 2.0 * math.atan(20.25 / (2.0 * max(10.0, args.focal_mm)))
 
     rgb_path = os.path.join(plate_dir, "rgb.mkv")
     gb_path = os.path.join(plate_dir, "gbuff.mkv")
@@ -44,9 +58,12 @@ def main():
     cmd_rgb = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", "30", "-i", "-",
-        "-vf", "scale=3840:2160:flags=lanczos",
+    ]
+    if args.upscale_4k and (out_w != w or out_h != h):
+        cmd_rgb += ["-vf", f"scale={out_w}:{out_h}:flags=lanczos"]
+    cmd_rgb += [
         "-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "hq", "-profile:v", "main10",
-        "-pix_fmt", "p010le", "-rc", "vbr", "-cq", "18", "-b:v", "0", rgb_path,
+        "-pix_fmt", "p010le", "-rc", "vbr", "-cq", "14", "-b:v", "0", rgb_path,
     ]
     cmd_gb = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -69,7 +86,7 @@ def main():
         if rgb_exr is None or dep_exr is None or nrm_exr is None:
             raise RuntimeError(f"Missing EXR frame {tag} in {exr_dir}")
 
-        # RGB EXR is linear BGR(A) -> clip soft highlights gently & sRGB OETF encode -> rgb24
+        # RGB EXR is linear BGR(A) -> gentle soft-highlight rolloff & sRGB OETF -> rgb24
         rgb_lin = np.clip(rgb_exr[..., [2, 1, 0]], 0.0, 1.0)
         rgb_u8 = (np.power(rgb_lin, 1.0 / 2.2) * 255.0 + 0.5).astype(np.uint8)
         p_rgb.stdin.write(rgb_u8.tobytes())
@@ -78,8 +95,8 @@ def main():
         dep_cm = dep_exr[0::2, 0::2, 1].astype(np.float32)  # G channel = linear SceneDepth in cm
         nrm_half = nrm_exr[0::2, 0::2, :3].astype(np.float32)  # BGR in UE [0..1]
 
-        # Foreground matte from depth (< 1300cm = inside stage hero/pillars band)
-        is_fg = dep_cm < 1300.0
+        # Foreground matte from depth (< far_m * 100 cm)
+        is_fg = dep_cm < (far_m * 100.0 + 100.0)
         depth_m = dep_cm / 100.0
         depth_norm = np.where(is_fg, np.clip((depth_m - near_m) / (far_m - near_m), 0.002, 1.0), 0.0)
         matte = np.where(is_fg, 1.0, 0.0)
@@ -111,9 +128,9 @@ def main():
 
     elapsed = time.perf_counter() - t0
     manifest = {
-        "plate_id": "spike_a_ue5_hero_void_8beat",
-        "width": 3840,
-        "height": 2160,
+        "plate_id": args.plate_id,
+        "width": out_w,
+        "height": out_h,
         "gbuff_width": gb_w,
         "gbuff_height": gb_h,
         "fps": 30,
@@ -133,7 +150,7 @@ def main():
         json.dump(manifest, f, indent=2)
 
     print(
-        f"Packed UE5 Relightable Plate in {elapsed:.2f}s | "
+        f"Packed UE5 Relightable Plate in {elapsed:.2f}s | {out_w}x{out_h} | "
         f"rgb.mkv={manifest['rgb_bytes']/1048576:.2f} MB | "
         f"gbuff.mkv={manifest['gbuff_bytes']/1048576:.2f} MB | fov_rad={fov_rad:.4f}"
     )

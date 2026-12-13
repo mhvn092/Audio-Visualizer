@@ -1017,12 +1017,14 @@ func (r *WGPURenderer) updateColossusUniforms(f *render.Frame) (float32, float32
 	if f.OffAxisEnabled {
 		proj = mat4(f.OffAxisProj)
 	}
-	// Subpixel Halton(2,3) camera jitter for TAA anti-aliasing (Task 6)
-	jIdx := int(f.FrameIndex%8) + 1
-	jx := (halton(jIdx, 2) - 0.5) / float32(max(r.sdfW, 1))
-	jy := (halton(jIdx, 3) - 0.5) / float32(max(r.sdfH, 1))
-	proj[8] += jx
-	proj[9] += jy
+	// Subpixel Halton(2,3) camera jitter only when temporally upscaling (renderScale < 1.0)
+	if r.sdfW < r.width || r.sdfH < r.height {
+		jIdx := int(f.FrameIndex%8) + 1
+		jx := (halton(jIdx, 2) - 0.5) / float32(max(r.sdfW, 1))
+		jy := (halton(jIdx, 3) - 0.5) / float32(max(r.sdfH, 1))
+		proj[8] += jx
+		proj[9] += jy
+	}
 
 	view := mat4LookAt(S.camPos, S.camLook, [3]float32{0, 1, 0})
 	vp := mat4Mul(proj, view)

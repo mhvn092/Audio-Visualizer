@@ -17,6 +17,8 @@ assets/*
 **/Intermediate/
 **/Saved/
 **/DerivedDataCache/
+spikes/spike-a-ue5-mrq/Content/Characters/
+spikes/spike-a-ue5-mrq/Content/AnymaStage/
 *.exr
 *.mkv
 *.mp4

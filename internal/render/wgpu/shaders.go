@@ -85,6 +85,18 @@ fn fs_composite(in: VSOut) -> @location(0) vec4<f32> {
 
     let d = cp.sdfTexelSize;
     let centerSample = textureSampleLevel(sdfTex, linearSamp, uv, 0.0);
+
+    // At native 1:1 resolution (temporalAlpha >= 0.999), pass through crisp center sample directly
+    // without 3x3 bilateral blur or un-reprojected ghosting.
+    if (cp.temporalAlpha >= 0.999) {
+        var direct = sanitizeHDR(centerSample.rgb);
+        if (prog < 1.0 && kind == 2) {
+            let flashEnv = 4.0 * prog * (1.0 - prog);
+            direct += vec3<f32>(0.35, 0.32, 0.28) * flashEnv;
+        }
+        return vec4<f32>(sanitizeHDR(direct), 1.0);
+    }
+
     let centerDepth = clamp(centerSample.a, 0.0, 100.0);
 
     // 3x3 depth-aware bilateral upscale + neighborhood min/max box for temporal clamping

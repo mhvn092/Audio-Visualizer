@@ -46,8 +46,8 @@ func NewGovernor(tierName string) *Governor {
 	case TierUltra:
 		g.applyTier(TierUltra)
 	default:
-		// Start at High tier while running the initial benchmark
-		g.applyTier(TierHigh)
+		// Start at Ultra tier (100% native scale) while running the initial GPU benchmark
+		g.applyTier(TierUltra)
 		g.autoBenchmarking = true
 	}
 	return g

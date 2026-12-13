@@ -1,8 +1,11 @@
 package wgpu
 
 import (
+	"context"
 	"encoding/binary"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -183,4 +186,69 @@ func TestStagePlatePassRendersAndReadsBackGPU(t *testing.T) {
 	if _, err := r.Draw(fr); err != nil {
 		t.Fatalf("Procedural fallback Draw with OffAxisProj failed: %v", err)
 	}
+}
+
+func TestAnymaUE5PlateEndToEndRenderAndScreenshot(t *testing.T) {
+	plateDir := filepath.Join("..", "..", "..", "spikes", "spike-a-ue5-mrq", "out", "plate")
+	manifestPath := filepath.Join(plateDir, "plate.json")
+	if _, err := os.Stat(manifestPath); err != nil {
+		t.Skipf("UE5 plate not present at %s: %v", manifestPath, err)
+	}
+	manifest, err := LoadPlateManifest(manifestPath)
+	if err != nil {
+		t.Fatalf("LoadPlateManifest: %v", err)
+	}
+
+	ring := NewPlateRingBuffer(manifest, 24)
+	if err := ring.DecodeHardwareNVDEC(context.Background(), filepath.Join(plateDir, manifest.RGBFile), filepath.Join(plateDir, manifest.GBuffFile), 0); err != nil {
+		t.Fatalf("DecodeHardwareNVDEC: %v", err)
+	}
+
+	r := New()
+	if err := r.Init(render.Config{
+		Width:       manifest.Width,
+		Height:      manifest.Height,
+		QualityTier: "Ultra",
+		Headless:    true,
+	}); err != nil {
+		t.Skipf("headless WebGPU GPU init unavailable: %v", err)
+	}
+	defer r.Close()
+
+	if err := r.UploadPlateRing(manifest.PlateID, ring); err != nil {
+		t.Fatalf("UploadPlateRing: %v", err)
+	}
+
+	fr := &render.Frame{
+		ActiveAct:          render.WorldChromeColossus,
+		PlateActive:        true,
+		PlateID:            manifest.PlateID,
+		PlateCanonicalBeat: 4.0,
+		PlateRelightGain:   1.25,
+		PlateDimFactor:     1.0,
+		PlateOpacity:       1.0,
+		PlateExposureEV:    0.15,
+		PlateContrast:      1.12,
+		PlateLaserSweep:    0.25,
+		PlateLaserGain:     0.95,
+		PlateHaze:          0.02,
+		PlateKeyGain:       0.90,
+		PlateRimGain:       0.85,
+		PlateGrain:         0.012,
+		PlateKeyColor:      [3]float32{0.75, 0.88, 1.0},
+		PlateRimColor:      [3]float32{0.55, 0.80, 1.0},
+		PlateAccentColor:   [3]float32{0.72, 0.86, 1.0},
+	}
+	if _, err := r.Draw(fr); err != nil {
+		t.Fatalf("Draw UE5 plate: %v", err)
+	}
+	rgba, w, h, err := r.ReadbackRGBA()
+	if err != nil {
+		t.Fatalf("ReadbackRGBA: %v", err)
+	}
+	outPath := filepath.Join("..", "..", "..", "spikes", "spike-b-compositor", "out", "anyma_ue5_void_relight_lasers.png")
+	if err := saveRGBAToPNG(outPath, rgba, w, h); err != nil {
+		t.Fatalf("saveRGBAToPNG: %v", err)
+	}
+	t.Logf("Saved %dx%d composited UE5 Anyma plate frame to %s (decoded %d frames)", w, h, outPath, len(ring.slots))
 }
