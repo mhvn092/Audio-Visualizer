@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"visualizer/audio"
+	"visualizer/internal/ear"
 )
 
 type ImageFetcher struct {
@@ -49,7 +49,7 @@ func sanitizeFilename(s string) string {
 	return strings.Trim(regUnderscores.ReplaceAllString(cleaned, "_"), "_")
 }
 
-func (f *ImageFetcher) FetchTrackArtwork(meta audio.TrackMetadata, onDownloaded func(path string)) {
+func (f *ImageFetcher) FetchTrackArtwork(meta ear.TrackMetadata, onDownloaded func(path string)) {
 	go func() {
 		if meta.FullTrack == "" && meta.Title == "" {
 			return
@@ -142,7 +142,7 @@ func (f *ImageFetcher) FetchTrackArtwork(meta audio.TrackMetadata, onDownloaded 
 }
 
 // findExistingAsset checks if an asset already exists in assets/ matching track or artist keywords
-func findExistingAsset(meta audio.TrackMetadata) string {
+func findExistingAsset(meta ear.TrackMetadata) string {
 	entries, err := os.ReadDir("assets")
 	if err != nil {
 		return ""
@@ -241,7 +241,7 @@ func errIfEmpty(url, dest string) error {
 }
 
 // Generate procedural 2D artwork matching track essence & hue
-func generateProceduralArtwork(w, h int, meta audio.TrackMetadata) image.Image {
+func generateProceduralArtwork(w, h int, meta ear.TrackMetadata) image.Image {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	hue := float64(meta.HueOffset)
 

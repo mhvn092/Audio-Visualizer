@@ -1,0 +1,19 @@
+{
+  "plate_id": "ue5_anyma_colossus_cathedral",
+  "width": 2560,
+  "height": 1440,
+  "gbuff_width": 1280,
+  "gbuff_height": 720,
+  "fps": 30,
+  "frames": 120,
+  "canonical_bpm": 120.0,
+  "canonical_beats": 8.0,
+  "void_mode": true,
+  "fov_rad": 0.5631968435606763,
+  "near_plane": 1.0,
+  "far_plane": 20.0,
+  "rgb_file": "rgb.mkv",
+  "gbuff_file": "gbuff.mkv",
+  "rgb_bytes": 7808389,
+  "gbuff_bytes": 2488597
+}

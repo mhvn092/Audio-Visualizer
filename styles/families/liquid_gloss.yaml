@@ -1,0 +1,55 @@
+id: liquid_gloss
+name: Liquid Gloss
+value_key: high
+void_mode_default: false
+layer1_shells: [seamless_studio_cyc, chrome_candy_box, glossy_fluid_dome]
+sky_presets: [softbox_studio_white, pastel_iridescent_dome, pop_cyclorama_bright]
+palette:
+  neutrals: [studio milk white, pearl silver, soft graphite]
+  neutral_hexes: ["#F9FAFC", "#E1E5F0", "#292D3E"]
+  accent_from_cover: true
+  accent_hue_range_deg: [0, 360]
+  default_accent: "#FF3DF0"
+environments: [infinity_cyc_studio, liquid_sculpture_pedestal, mirror_pop_stage, inflated_bubble_room]
+heroes: [hyper_glossy_metaball_dancer, chrome_vinyl_totem, iridescent_balloon_swarm, liquid_mercury_ribbon]
+materials: [lacquered_car_paint, iridescent_soap_film, soft_silicone, studio_acrylic]
+lights:
+  key: giant_octabox_studio
+  rim: crisp_colorful_strip_lights
+  practicals: neon_tube_frames
+  beams: clean_pop_spotlights
+atmosphere:
+  haze: ultra_clean_air
+  particles: iridescent_micro_confetti
+fx: [metaball_morph, chromatic_soap_sheen, bounce_squash_stretch, sparkle_pop]
+camera:
+  lenses_mm: [28, 35, 70]
+  moves: [crisp_pop_push, elastic_orbit, snappy_whip_cut]
+  cut_rate: high
+  handheld: 0.015
+grade:
+  exposure_ev: 0.25
+  contrast: 1.12
+  bloom_threshold: 0.86
+  grain: 0.01
+  lut: crisp_commercial_pop
+motion: elastic_pop
+transitions: [snap_zoom_cut, studio_strobe_white, bubble_wipe]
+reaction:
+  kick: metaball_squash_bounce
+  snare: softbox_flash_pop
+  hat: micro_confetti_spark
+  vocal: iridescent_hue_shift_subtle
+  bass: studio_floor_ripple
+visual_keywords: [pop, bright, colorful, pink, glossy, plastic, bubble, toy, 3d, candy, neon, cyberpop]
+music_fit:
+  valence: [0.65, 1.0]
+  arousal: [0.6, 1.0]
+  organic: [0.0, 0.4]
+  darkness: [0.0, 0.3]
+  genres:
+    pop: 0.95
+    hyperpop: 0.98
+    k-pop: 0.95
+    dance-pop: 0.95
+    electro pop: 0.9

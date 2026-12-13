@@ -1,0 +1,55 @@
+id: ritual_geometry
+name: Ritual Geometry
+value_key: low
+void_mode_default: true
+layer1_shells: [basalt_stone_circle, firelit_step_temple, sacred_ring_void]
+sky_presets: [smoke_eclipse_night, ember_starlight_desert, obsidian_ritual_sky]
+palette:
+  neutrals: [charcoal basalt, dry ash, bronze patina]
+  neutral_hexes: ["#090706", "#211915", "#6B523E"]
+  accent_from_cover: true
+  accent_hue_range_deg: [15, 55]
+  default_accent: "#FF6B1A"
+environments: [basalt_amphitheater, firelit_courtyard, sacred_mandala_plinth, canyon_temple]
+heroes: [rotating_obsidian_totem, masked_ritual_drummer, concentric_bronze_ring, fire_serpent_idol]
+materials: [carved_volcanic_stone, aged_patina_bronze, glowing_charcoal, linen_banner]
+lights:
+  key: bonfire_flicker_uplight
+  rim: torch_ring_perimeter
+  practicals: ember_braziers
+  beams: smoke_incense_shafts
+atmosphere:
+  haze: temple_incense_smoke
+  particles: rising_fire_embers
+fx: [sacred_geometry_projection, flame_tongue_rim, ash_vortex, ground_glyph_pulse]
+camera:
+  lenses_mm: [21, 35, 50]
+  moves: [ceremonial_push, slow_circling_totem, low_heroic_lock]
+  cut_rate: medium
+  handheld: 0.015
+grade:
+  exposure_ev: -0.3
+  contrast: 1.25
+  bloom_threshold: 0.78
+  grain: 0.1
+  lut: firelit_bronze_obsidian
+motion: rhythmic_ceremonial
+transitions: [ember_flash_cut, blackout_drum_stop, smoke_wipe]
+reaction:
+  kick: brazier_flame_surge
+  snare: glyph_ring_flash
+  hat: rising_ember_spark
+  vocal: totem_bronze_ring_spin
+  bass: incense_smoke_swell
+visual_keywords: [tribal, fire, stone, temple, sun, gold, geometry, mask, ritual, desert, drum, sacred]
+music_fit:
+  valence: [0.3, 0.8]
+  arousal: [0.45, 0.95]
+  organic: [0.55, 0.95]
+  darkness: [0.5, 0.9]
+  genres:
+    afro house: 0.98
+    tribal: 0.98
+    psytrance: 0.85
+    organic house: 0.85
+    world: 0.95

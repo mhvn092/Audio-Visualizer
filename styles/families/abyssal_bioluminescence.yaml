@@ -1,0 +1,55 @@
+id: abyssal_bioluminescence
+name: Abyssal Bioluminescence
+value_key: low
+void_mode_default: true
+layer1_shells: [deep_trench_void, sunken_dome, kelp_columns]
+sky_presets: [midnight_ocean_scatter, abyssal_thermocline, dark_plankton_veil]
+palette:
+  neutrals: [deep teal-black, wet slate, abyss indigo]
+  neutral_hexes: ["#040A0E", "#0B1B24", "#1B3B48"]
+  accent_from_cover: true
+  accent_hue_range_deg: [150, 300]
+  default_accent: "#3CF2FF"
+environments: [deep_trench, kelp_cathedral, sunken_city, open_abyss]
+heroes: [colossal_jellyfish, leviathan_skeleton, diver_figure, siphonophore_ribbon]
+materials: [translucent_sss, wet_rock, bioluminescent_emissive, pearl]
+lights:
+  key: none
+  rim: soft_top_caustics
+  practicals: bioluminescent_organs
+  beams: god_rays_from_surface
+atmosphere:
+  haze: dense_underwater
+  particles: marine_snow
+fx: [caustics, plankton_swarm, bubble_columns, ink_bloom]
+camera:
+  lenses_mm: [24, 50, 85]
+  moves: [slow_drift, descent, orbit_slow]
+  cut_rate: low
+  handheld: 0.0
+grade:
+  exposure_ev: -0.45
+  contrast: 1.15
+  bloom_threshold: 0.75
+  grain: 0.05
+  lut: abyssal_cyan_violet
+motion: fluid_slow
+transitions: [ink_dissolve, descent_cut, flash_cut_on_drop]
+reaction:
+  kick: bioluminescent_pulse
+  snare: electrical_discharge
+  hat: plankton_sparkle
+  vocal: hero_tendril_glow
+  bass: current_strength
+visual_keywords: [ocean, sea, deep, underwater, water, blue, cyan, jellyfish, night, abyss, teal, whale]
+music_fit:
+  valence: [0.2, 0.7]
+  arousal: [0.15, 0.7]
+  organic: [0.5, 1.0]
+  darkness: [0.55, 1.0]
+  genres:
+    deep house: 0.9
+    ambient: 0.95
+    downtempo: 0.85
+    progressive house: 0.65
+    dub techno: 0.8

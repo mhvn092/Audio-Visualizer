@@ -1,0 +1,55 @@
+id: chrome_cathedral
+name: Chrome Cathedral
+value_key: low
+void_mode_default: true
+layer1_shells: [cathedral_nave, colossal_void, obsidian_plinth, mirror_corridor]
+sky_presets: [pitch_void_rim, silver_storm_overcast, eclipse_corona]
+palette:
+  neutrals: [obsidian black, cold steel, mercury chrome]
+  neutral_hexes: ["#060709", "#15181F", "#9AA3B2"]
+  accent_from_cover: true
+  accent_hue_range_deg: [345, 35]
+  default_accent: "#E83E28"
+environments: [cathedral_nave, obsidian_hall, suspended_ring_vault, void_altar]
+heroes: [chrome_colossus, fractured_seraph, sentinel_monolith, chrome_portrait_bust]
+materials: [mirror_chrome, brushed_steel, black_basalt, volumetric_glass]
+lights:
+  key: cold_overhead_strip
+  rim: razor_white_halo
+  practicals: light_cards_grid
+  beams: laser_fan_in_haze
+atmosphere:
+  haze: volumetric_low
+  particles: chrome_shards
+fx: [halo_crown, floor_seam_eruption, shard_dissolve, anamorphic_streak]
+camera:
+  lenses_mm: [24, 35, 85]
+  moves: [slow_push, low_angle_tilt, lock_off]
+  cut_rate: medium
+  handheld: 0.0
+grade:
+  exposure_ev: -0.35
+  contrast: 1.24
+  bloom_threshold: 0.85
+  grain: 0.08
+  lut: agx_chrome_crimson
+motion: monumental_weighted
+transitions: [blackout_cut, flash_cut_on_drop, seam_split_dissolve]
+reaction:
+  kick: key_light_pulse
+  snare: rim_strobe_limited
+  hat: laser_fan_shimmer
+  vocal: chest_core_emissive
+  bass: floor_haze_density
+visual_keywords: [chrome, cathedral, steel, silver, statue, robot, halo, temple, marble, monochrome, brutalist]
+music_fit:
+  valence: [0.15, 0.65]
+  arousal: [0.55, 1.0]
+  organic: [0.0, 0.45]
+  darkness: [0.65, 1.0]
+  genres:
+    melodic techno: 1.0
+    techno: 0.9
+    progressive house: 0.85
+    cinematic: 0.8
+    electronic: 0.75

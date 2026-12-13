@@ -1,3 +1,5 @@
+//go:build legacy
+
 package gfx
 
 import (
@@ -10,6 +12,17 @@ type PostPipeline struct {
 	offscreenBuffer *ebiten.Image
 	shaderWatcher   *ShaderWatcher
 	enabled         bool
+
+	// Preallocated buffers to achieve 0 allocations per frame in Draw()
+	uniforms    map[string]any
+	screenSize  []float32
+	uBass       []float32
+	uMid        []float32
+	uTreble     []float32
+	uOnset      []float32
+	uBloom      []float32
+	uAberration []float32
+	drawOptions ebiten.DrawRectShaderOptions
 }
 
 func NewPostPipeline(fallbackSrc []byte) (*PostPipeline, error) {
@@ -21,10 +34,35 @@ func NewPostPipeline(fallbackSrc []byte) (*PostPipeline, error) {
 		watcher.Start()
 	}
 
-	return &PostPipeline{
+	pp := &PostPipeline{
 		shaderWatcher: watcher,
 		enabled:       true,
-	}, nil
+		uniforms:      make(map[string]any, 8),
+		screenSize:    make([]float32, 2),
+		uBass:         make([]float32, 1),
+		uMid:          make([]float32, 1),
+		uTreble:       make([]float32, 1),
+		uOnset:        make([]float32, 1),
+		uBloom:        []float32{1.2},
+		uAberration:   []float32{1.0},
+	}
+	pp.uniforms["ScreenSize"] = pp.screenSize
+	pp.uniforms["Bass"] = pp.uBass
+	pp.uniforms["Mid"] = pp.uMid
+	pp.uniforms["Treble"] = pp.uTreble
+	pp.uniforms["Onset"] = pp.uOnset
+	pp.uniforms["BloomIntensity"] = pp.uBloom
+	pp.uniforms["AberrationAmount"] = pp.uAberration
+	return pp, nil
+}
+
+func (pp *PostPipeline) UpdateUniforms(w, h int, bass, mid, treble, onset float32) {
+	pp.screenSize[0] = float32(w)
+	pp.screenSize[1] = float32(h)
+	pp.uBass[0] = bass
+	pp.uMid[0] = mid
+	pp.uTreble[0] = treble
+	pp.uOnset[0] = onset
 }
 
 func (pp *PostPipeline) Render(screen *ebiten.Image, renderScene func(target *ebiten.Image), uniforms map[string]any) {
@@ -51,19 +89,25 @@ func (pp *PostPipeline) Render(screen *ebiten.Image, renderScene func(target *eb
 		return
 	}
 
-	op := &ebiten.DrawRectShaderOptions{}
-	op.Images[0] = pp.offscreenBuffer
-	op.Uniforms = map[string]any{
-		"ScreenSize":       []float32{float32(w), float32(h)},
-		"Bass":             uniforms["Bass"],
-		"Mid":              uniforms["Mid"],
-		"Treble":           uniforms["Treble"],
-		"Onset":            uniforms["Onset"],
-		"BloomIntensity":   float32(1.2),
-		"AberrationAmount": float32(1.0),
+	pp.screenSize[0] = float32(w)
+	pp.screenSize[1] = float32(h)
+	if b, ok := uniforms["Bass"].([]float32); ok && len(b) > 0 {
+		pp.uBass[0] = b[0]
+	}
+	if m, ok := uniforms["Mid"].([]float32); ok && len(m) > 0 {
+		pp.uMid[0] = m[0]
+	}
+	if tr, ok := uniforms["Treble"].([]float32); ok && len(tr) > 0 {
+		pp.uTreble[0] = tr[0]
+	}
+	if on, ok := uniforms["Onset"].([]float32); ok && len(on) > 0 {
+		pp.uOnset[0] = on[0]
 	}
 
-	screen.DrawRectShader(w, h, shader, op)
+	pp.drawOptions.Images[0] = pp.offscreenBuffer
+	pp.drawOptions.Uniforms = pp.uniforms
+
+	screen.DrawRectShader(w, h, shader, &pp.drawOptions)
 }
 
 func (pp *PostPipeline) Stop() {

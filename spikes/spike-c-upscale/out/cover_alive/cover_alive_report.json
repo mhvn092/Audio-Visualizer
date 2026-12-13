@@ -1,0 +1,33 @@
+{
+  "model": "intel-isl/MiDaS:DPT_SwinV2_Tiny_256",
+  "device": "NVIDIA GeForce RTX 3080",
+  "model_load_sec": 2.84,
+  "blender_exe": null,
+  "covers": [
+    {
+      "cover": "album_Chasing_Paradise_Official_Video_-_Kygo_Chasing_Paradise_-_Single.jpg",
+      "infer_ms": 595.9,
+      "mesh_build_ms": 101.7,
+      "verts": 36864,
+      "tris": 72962,
+      "raw_glb_kb": 1431.9
+    },
+    {
+      "cover": "album_Love_Me_Now_Animated_Video_ft_Zoe_Wees_-_Kygo_Love_Me_Now_feat_Zoe_Wees_-_Single.jpg",
+      "infer_ms": 16.3,
+      "mesh_build_ms": 99.6,
+      "verts": 36864,
+      "tris": 72962,
+      "raw_glb_kb": 1431.9
+    },
+    {
+      "cover": "album_Radiate_feat_Hayley_May_Official_Audio_-_KSHMR_Radiate_feat_Hayley_May_-_Single.jpg",
+      "infer_ms": 15.7,
+      "mesh_build_ms": 34.3,
+      "verts": 36864,
+      "tris": 72962,
+      "raw_glb_kb": 1431.9
+    }
+  ],
+  "peak_vram_mb": 254.5
+}

@@ -1,0 +1,28 @@
+{
+  "plate_gen_sec": 4.1747207,
+  "gpu_render_ms": 609.92,
+  "nvenc_encode_ms": 3564.8004,
+  "rgb_4k_hevc_mb": 1.9481687545776367,
+  "gbuff_hevc_mb": 1.7737445831298828,
+  "nvdec_rgb_4k_fps": 23.357291880836,
+  "nvdec_gbuff_fps": 234.0612801689142,
+  "depth_mean_err_m": 0.007789055294972079,
+  "depth_p99_err_m": 0.05060315132141113,
+  "normal_mean_err_deg": 0.24773229485665557,
+  "normal_p95_err_deg": 0.9200482594132332,
+  "matte_iou": 1,
+  "beat_warp_checks_ms": {
+    "105_bpm_beat4_ms": 0,
+    "120_bpm_beat4_ms": 0,
+    "136_bpm_beat4_ms": 0
+  },
+  "comp_4k_pure_gpu_p50_ms": 0.514,
+  "comp_4k_pure_gpu_p99_ms": 1.513,
+  "comp_4k_with_upload_p50_ms": 0.517,
+  "comp_4k_with_upload_p95_ms": 4.697,
+  "comp_4k_with_upload_p99_ms": 6.437,
+  "comp_4k_effective_fps": 1945.5252918287938,
+  "vram_baseline_mb": 693,
+  "vram_stage_peak_mb": 903,
+  "vram_stage_delta_mb": 210
+}

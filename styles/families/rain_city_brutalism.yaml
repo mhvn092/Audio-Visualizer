@@ -1,0 +1,55 @@
+id: rain_city_brutalism
+name: Rain City Brutalism
+value_key: low
+void_mode_default: false
+layer1_shells: [elevated_highway_underpass, wet_concrete_courtyard, brutalist_roofline]
+sky_presets: [sodium_rain_overcast, neon_cloud_ceiling, midnight_smog]
+palette:
+  neutrals: [wet asphalt, raw concrete, storm charcoal]
+  neutral_hexes: ["#080A0F", "#1D222B", "#4C5666"]
+  accent_from_cover: true
+  accent_hue_range_deg: [175, 340]
+  default_accent: "#FF2A85"
+environments: [rain_viaduct, brutalist_plaza, neon_alley_drain, rooftop_helipad]
+heroes: [hooded_cyber_courier, brutalist_antenna_rig, hologram_pylon, wet_concrete_guardian]
+materials: [wet_puddled_asphalt, poured_concrete, wet_nylon, neon_tube_glass]
+lights:
+  key: sodium_street_lamp
+  rim: cyan_neon_billboard
+  practicals: puddle_neon_strips
+  beams: car_headlight_cones
+atmosphere:
+  haze: rain_spray_fog
+  particles: heavy_rain_streaks
+fx: [puddle_ripples, lightning_arc, laser_bar_sweep, wet_bokeh]
+camera:
+  lenses_mm: [28, 35, 50]
+  moves: [tracking_glide, whip_pan_phrase, tight_handheld_follow]
+  cut_rate: high
+  handheld: 0.035
+grade:
+  exposure_ev: -0.25
+  contrast: 1.22
+  bloom_threshold: 0.78
+  grain: 0.14
+  lut: night_rain_kodak_vision
+motion: urgent_kinetic
+transitions: [rain_wipe_cut, lightning_flash_cut, smash_cut_on_beat1]
+reaction:
+  kick: streetlamp_thump
+  snare: lightning_flash
+  hat: rain_streak_brightness
+  vocal: neon_tube_flicker
+  bass: puddle_vibration_blur
+visual_keywords: [city, rain, neon, night, street, concrete, car, urban, cyber, purple, pink, alley]
+music_fit:
+  valence: [0.15, 0.7]
+  arousal: [0.55, 1.0]
+  organic: [0.05, 0.45]
+  darkness: [0.6, 1.0]
+  genres:
+    drum & bass: 0.95
+    hip-hop: 0.85
+    synthwave: 0.9
+    garage: 0.9
+    trap: 0.8

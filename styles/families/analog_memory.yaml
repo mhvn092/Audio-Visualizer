@@ -1,0 +1,55 @@
+id: analog_memory
+name: Analog Memory
+value_key: mist
+void_mode_default: false
+layer1_shells: [sunlit_bedroom_window, vintage_tape_loft, dusk_porch_frame]
+sky_presets: [golden_hour_window_haze, amber_16mm_overcast, warm_dusty_dusk]
+palette:
+  neutrals: [warm tungsten cream, aged sepiawood, soft film shadow]
+  neutral_hexes: ["#EDE0CE", "#8F765D", "#1E1813"]
+  accent_from_cover: true
+  accent_hue_range_deg: [15, 75]
+  default_accent: "#E88A38"
+environments: [window_blind_room, analog_tape_desk, golden_hour_field, empty_theater_balcony]
+heroes: [spinning_reel_projector, sunlit_curtain_silhouette, vintage_crt_altar, warm_portrait_silhouette]
+materials: [aged_oak_wood, warm_linen, dusty_glass_pane, kodak_16mm_halide]
+lights:
+  key: warm_window_slat_sun
+  rim: tungsten_lamp_fill
+  practicals: reel_projector_bulb
+  beams: dusty_window_light_rays
+atmosphere:
+  haze: warm_nostalgic_dust
+  particles: sunlit_dust_motes
+fx: [16mm_gate_weave, halation_amber, lens_dust_flare, film_splice_burn]
+camera:
+  lenses_mm: [35, 50, 85]
+  moves: [gentle_handheld_breath, slow_window_pan, locked_tripod_frame]
+  cut_rate: medium
+  handheld: 0.025
+grade:
+  exposure_ev: 0.05
+  contrast: 1.06
+  bloom_threshold: 0.8
+  grain: 0.22
+  lut: kodak_2383_warm_16mm
+motion: organic_human_16mm
+transitions: [film_burn_dissolve, soft_cut_on_bar, lap_dissolve]
+reaction:
+  kick: projector_bulb_breathe
+  snare: warm_halation_bloom
+  hat: dust_mote_shimmer
+  vocal: window_curtain_sway
+  bass: gate_weave_warmth
+visual_keywords: [vintage, film, memory, warm, bedroom, sunset, nostalgic, tape, guitar, analog, window, autumn]
+music_fit:
+  valence: [0.3, 0.85]
+  arousal: [0.15, 0.65]
+  organic: [0.7, 1.0]
+  darkness: [0.2, 0.6]
+  genres:
+    lo-fi: 0.98
+    indie: 0.92
+    folk: 0.95
+    soul: 0.9
+    r&b: 0.85

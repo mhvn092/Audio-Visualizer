@@ -1,0 +1,15 @@
+{
+  "device": "NVIDIA GeForce RTX 3080",
+  "upscale_1080_lanczos_ms_per_frame": 19.43,
+  "upscale_1440_lanczos_ms_per_frame": 21.68,
+  "upscale_1080_gpu_cas_ms_per_frame": 12.73,
+  "upscale_1440_gpu_cas_ms_per_frame": 11.44,
+  "upscale_gpu_peak_vram_mb": 653.9,
+  "psnr_1080_vs_1440_lanczos_db": 41.77,
+  "psnr_1080_vs_1440_gpu_cas_db": 41.18,
+  "dis_optical_flow_1080p_ms_per_frame": 96.1,
+  "nvenc_4k_30fps_1s_encode_s": 1.11,
+  "nvenc_4k_30fps_1s_size_mb": 1.237,
+  "nvenc_4k_60fps_1s_encode_s": 1.61,
+  "nvenc_4k_60fps_1s_size_mb": 1.833
+}

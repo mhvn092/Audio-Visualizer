@@ -1,77 +1,180 @@
 package main
 
 import (
-	_ "embed"
+	"context"
+	"flag"
 	"fmt"
 	"log"
 	"math"
+	"os"
+	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"visualizer/audio"
 	"visualizer/gfx"
-
-	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"visualizer/internal/clock"
+	"visualizer/internal/ear"
+	"visualizer/internal/render"
+	ebitenrender "visualizer/internal/render/ebiten"
+	"visualizer/internal/render/hud"
+	wgpurender "visualizer/internal/render/wgpu"
+	"visualizer/internal/replay"
+	"visualizer/internal/show"
 )
 
-//go:embed shaders/visualizer.kage
-var visualizerShaderSrc []byte
-
-//go:embed shaders/postprocess.kage
-var postprocessShaderSrc []byte
+// audioSource is satisfied by both live WASAPI capture and file replay.
+type audioSource interface {
+	Start() error
+	Stop()
+	GetFeatures() clock.Features
+	GetClock() clock.Clock
+	GetLatencyMs() float64
+}
 
 type Game struct {
-	shaderWatcher *gfx.ShaderWatcher
-	postPipeline  *gfx.PostPipeline
-	audioCap      *audio.Capturer
-	bpmEngine     *audio.BPMEngine
-	metaReader    *audio.MetadataReader
-	imgFetcher    *gfx.ImageFetcher
-	texLib        *gfx.TextureLibrary
-	startTime     time.Time
-	tickCount     int
-	beatCooldown  int
-	currentMeta   audio.TrackMetadata
-	paused        bool
+	renderer   render.Renderer
+	audioCap   audioSource
+	metaReader *ear.MetadataReader
+	showEng    *show.Engine
+	imgFetcher *gfx.ImageFetcher
+	texLib     *gfx.TextureLibrary
+	hud        *hud.MetricsHUD
+	startTime  time.Time
+	lastStep   time.Time
+	tickCount  uint64
+	beatCool   int
+	paused     bool
 
 	pendingImgMu    sync.Mutex
 	pendingImgPaths []string
 
-	reloadNoticeUntil time.Time
+	// Written when WGSL hot-reload fires, read on the render thread.
+	reloadNoticeUntil atomic.Int64 // unix nanoseconds
 
 	// Smoothed audio values
 	smoothBass   float32
 	smoothMid    float32
 	smoothTreble float32
 
-	// Dynamic act selection driven by audio energy profile
-	// 0.0 = Monolith (bass-heavy), 1.0 = Organism (mid/melodic), 2.0 = Constellation (treble/busy)
-	actBlend float32
+	// Continuous act energy blend + discrete active world (Task 6: never blend SDFs)
+	actBlend        float32
+	activeAct       render.WorldID
+	prevAct         render.WorldID
+	lockedWorld     *render.WorldID
+	transitionProg  float32
+	transitionKind  render.TransitionKind
+	lastArtIdx      int
+	lastStats       render.Stats
 
-	// Running energy accumulators for act selection (longer time window)
+	// Running energy accumulators for act selection
 	energyBassAvg   float32
 	energyMidAvg    float32
 	energyTrebleAvg float32
 
-	// Cumulative audio energy — evolves continuously so shapes at min 5 ≠ min 30
+	// Cumulative audio energy — evolves continuously so shapes at min 5 != min 30
 	evolution float32
+
+	// Preallocated per-frame state so Draw() does not allocate (D11)
+	frame      render.Frame
+	uniforms   map[string]any
+	scalarBuf  [18]float32
+	screenSize []float32
+	artColor1  []float32
+	artColor2  []float32
+	artColor3  []float32
 }
 
-func NewGame() (*Game, error) {
-	watcher, err := gfx.NewShaderWatcher("shaders/visualizer.kage", visualizerShaderSrc)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize shader watcher: %w", err)
+func (g *Game) initUniforms() {
+	g.uniforms = make(map[string]any, 24)
+	g.screenSize = make([]float32, 2)
+	g.artColor1 = make([]float32, 3)
+	g.artColor2 = make([]float32, 3)
+	g.artColor3 = make([]float32, 3)
+
+	scalarNames := [18]string{
+		"Time", "Bass", "Mid", "Treble", "Onset",
+		"HueOffset", "GeoMode", "SmoothedBass", "SmoothedMid", "SmoothedTreble",
+		"BPM", "BeatPhase", "BarCount", "ActBlend", "Evolution",
+		"ArtBrightness", "ArtWarmth", "ArtComplexity",
+	}
+	for i, name := range scalarNames {
+		g.uniforms[name] = g.scalarBuf[i : i+1]
+	}
+	g.uniforms["ArtContrast"] = make([]float32, 1)
+	g.uniforms["ScreenSize"] = g.screenSize
+	g.uniforms["ArtColor1"] = g.artColor1
+	g.uniforms["ArtColor2"] = g.artColor2
+	g.uniforms["ArtColor3"] = g.artColor3
+}
+
+func (g *Game) populateUniforms(w, h int, t float32, meta ear.TrackMetadata, feat clock.Features, clk clock.Clock, artFeats gfx.ArtFeatures) {
+	g.screenSize[0], g.screenSize[1] = float32(w), float32(h)
+	for i := 0; i < 3; i++ {
+		g.artColor1[i] = artFeats.DominantColors[0][i]
+		g.artColor2[i] = artFeats.DominantColors[1][i]
+		g.artColor3[i] = artFeats.DominantColors[2][i]
 	}
 
-	postPipe, err := gfx.NewPostPipeline(postprocessShaderSrc)
-	if err != nil {
-		log.Printf("Warning: post pipeline init: %v", err)
-	}
+	g.scalarBuf[0] = t
+	g.scalarBuf[1] = feat.Bass
+	g.scalarBuf[2] = feat.Mid
+	g.scalarBuf[3] = feat.Treble
+	g.scalarBuf[4] = feat.Onset
+	g.scalarBuf[5] = meta.HueOffset
+	g.scalarBuf[6] = float32(meta.GeoMode)
+	g.scalarBuf[7] = g.smoothBass
+	g.scalarBuf[8] = g.smoothMid
+	g.scalarBuf[9] = g.smoothTreble
+	g.scalarBuf[10] = clk.BPM
+	g.scalarBuf[11] = clk.BeatPhase
+	g.scalarBuf[12] = float32(clk.Bar)
+	g.scalarBuf[13] = g.actBlend
+	g.scalarBuf[14] = g.evolution
+	g.scalarBuf[15] = artFeats.Brightness
+	g.scalarBuf[16] = artFeats.Warmth
+	g.scalarBuf[17] = artFeats.Complexity
+	g.uniforms["ArtContrast"].([]float32)[0] = artFeats.Contrast
+}
 
-	cap := audio.NewCapturer()
-	if err := cap.Start(); err != nil {
-		log.Printf("Warning: audio capture failed: %v", err)
+// populateFrame fills the preallocated render.Frame with zero heap allocations.
+func (g *Game) populateFrame(t, dt float32, meta ear.TrackMetadata, feat clock.Features, clk clock.Clock, artFeats gfx.ArtFeatures) {
+	g.frame.Time = t
+	g.frame.DT = dt
+	g.frame.FrameIndex = g.tickCount
+	g.frame.Features = feat
+	g.frame.Clock = clk
+	g.frame.SmoothBass = g.smoothBass
+	g.frame.SmoothMid = g.smoothMid
+	g.frame.SmoothTreble = g.smoothTreble
+	g.frame.ActiveAct = g.activeAct
+	g.frame.PrevAct = g.prevAct
+	g.frame.TransitionProgress = g.transitionProg
+	g.frame.TransitionKind = g.transitionKind
+	g.frame.ActBlend = g.actBlend
+	g.frame.Evolution = g.evolution
+	g.frame.HueOffset = meta.HueOffset
+	g.frame.GeoMode = meta.GeoMode
+	g.frame.ArtFeatures = artFeats
+	if g.hud != nil {
+		g.frame.ShowHUD = g.hud.IsVisible()
+	}
+}
+
+func NewGame(r render.Renderer, replayPath string, showCfg *show.Config) (*Game, error) {
+	var src audioSource
+	if replayPath != "" {
+		wav, err := replay.ReadWAVFile(replayPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read replay file: %w", err)
+		}
+		src = replay.NewReplaySource(wav, true)
+		log.Printf("Replaying %s (%.0f Hz, %.1fs)", replayPath, wav.SampleRate, float64(len(wav.Samples))/wav.SampleRate)
+	} else {
+		src = ear.NewCapturer()
+	}
+	if err := src.Start(); err != nil {
+		log.Printf("Warning: audio source failed: %v", err)
 	}
 
 	lib, err := gfx.NewTextureLibrary()
@@ -79,31 +182,48 @@ func NewGame() (*Game, error) {
 		return nil, fmt.Errorf("failed to load textures: %w", err)
 	}
 
-	fetcher := gfx.NewImageFetcher()
-	bpm := audio.NewBPMEngine()
+	var showEng *show.Engine
+	if showCfg != nil {
+		se, serr := show.NewEngine(*showCfg)
+		if serr != nil {
+			log.Printf("Warning: Colossus v2 Show Engine fallback (%v)", serr)
+		} else {
+			showEng = se
+		}
+	}
 
+	now := time.Now()
 	game := &Game{
-		shaderWatcher:   watcher,
-		postPipeline:    postPipe,
-		audioCap:        cap,
-		bpmEngine:       bpm,
-		startTime:       time.Now(),
+		renderer:        r,
+		audioCap:        src,
+		showEng:         showEng,
+		hud:             hud.NewMetricsHUD(),
+		startTime:       now,
+		lastStep:        now,
 		texLib:          lib,
-		imgFetcher:      fetcher,
+		imgFetcher:      gfx.NewImageFetcher(),
 		pendingImgPaths: make([]string, 0),
-		currentMeta:     audio.TrackMetadata{Speed: 1.0, HueOffset: 0.6, GeoMode: 0},
-		actBlend:        0.0,
+		activeAct:       render.WorldChromeColossus,
+		prevAct:         render.WorldChromeColossus,
+		transitionProg:  1.0,
+		lastArtIdx:      -1,
+	}
+	game.initUniforms()
+
+	if r != nil {
+		if img := lib.GetCurrentImage(); img != nil {
+			_ = r.Load(context.Background(), render.AssetRef{
+				Key:   lib.GetCurrentName(),
+				Image: img,
+			})
+			game.lastArtIdx = lib.Current
+		}
 	}
 
-	watcher.OnReload = func() {
-		game.reloadNoticeUntil = time.Now().Add(2500 * time.Millisecond)
-	}
-	watcher.Start()
-
-	metaReader := audio.NewMetadataReader(func(meta audio.TrackMetadata) {
-		game.currentMeta = meta
-		game.updateWindowTitle()
-
+	metaReader := ear.NewMetadataReader(func(meta ear.TrackMetadata) {
+		if game.showEng != nil {
+			game.showEng.NotifyTrackMetadata(meta, "")
+		}
 		if meta.FullTrack != "" {
 			game.imgFetcher.FetchTrackArtwork(meta, func(imgPath string) {
 				game.pendingImgMu.Lock()
@@ -119,28 +239,56 @@ func NewGame() (*Game, error) {
 }
 
 func (g *Game) updateWindowTitle() {
-	bpmState := g.bpmEngine.GetState()
-	actNames := []string{"Monolith", "Organism", "Constellation"}
-	actIdx := int(g.actBlend) % 3
+	if g.renderer == nil {
+		return
+	}
+	clk := g.audioCap.GetClock()
+	meta := g.metaReader.GetCurrent()
+	actName := g.activeAct.String()
 
-	titleStr := fmt.Sprintf("Audio-Visualizer (%.0f BPM — %s)", bpmState.BPM, actNames[actIdx])
-	if g.currentMeta.FullTrack != "" {
-		titleStr = fmt.Sprintf("▶ %s (%.0f BPM — %s)", g.currentMeta.FullTrack, bpmState.BPM, actNames[actIdx])
+	titleStr := fmt.Sprintf("Audio-Visualizer (%.0f BPM — %s)", clk.BPM, actName)
+	if meta.FullTrack != "" {
+		titleStr = fmt.Sprintf("▶ %s (%.0f BPM — %s)", meta.FullTrack, clk.BPM, actName)
 	}
-	if time.Now().Before(g.reloadNoticeUntil) {
-		titleStr += " [🔥 SHADER HOT-RELOADED]"
+	if g.hud.IsVisible() {
+		titleStr += " " + g.hud.FormatSummary(g.lastStats, clk, g.audioCap.GetLatencyMs())
+		if g.showEng != nil {
+			titleStr += " " + g.showEng.HUDStatus()
+		}
 	}
-	ebiten.SetWindowTitle(titleStr)
+	if time.Now().UnixNano() < g.reloadNoticeUntil.Load() {
+		titleStr += " [🔥 WGSL HOT-RELOADED]"
+	}
+	g.renderer.SetWindowTitle(titleStr)
 }
 
 func lerp(current, target, speed float32) float32 {
 	return current + (target-current)*speed
 }
 
-func (g *Game) Update() error {
-	if g.tickCount%30 == 0 || !g.reloadNoticeUntil.IsZero() {
-		g.updateWindowTitle()
+func (g *Game) triggerTransition(kind render.TransitionKind) {
+	g.transitionKind = kind
+	g.transitionProg = 0.0
+}
+
+func (g *Game) syncCurrentArtwork() {
+	if g.renderer == nil || g.texLib == nil {
+		return
 	}
+	if g.texLib.Current != g.lastArtIdx {
+		g.lastArtIdx = g.texLib.Current
+		if img := g.texLib.GetCurrentImage(); img != nil {
+			_ = g.renderer.Load(context.Background(), render.AssetRef{
+				Key:   g.texLib.GetCurrentName(),
+				Image: img,
+			})
+		}
+	}
+}
+
+// Step advances simulation state by one frame and processes input events.
+func (g *Game) Step(in render.InputEvents, dt float32) {
+	g.hud.Update()
 
 	// Process downloaded artwork on main thread
 	g.pendingImgMu.Lock()
@@ -150,8 +298,9 @@ func (g *Game) Update() error {
 		g.pendingImgMu.Unlock()
 
 		for _, path := range pathsToProcess {
-			if eimg, feats, err := gfx.LoadSingleImageWithAnalysis(path); err == nil {
-				g.texLib.AddTextureWithFeatures(eimg, feats, path)
+			if img, feats, err := gfx.LoadArtworkImageAndAnalyze(path); err == nil {
+				g.texLib.AddArtworkWithFeatures(img, feats, path)
+				g.syncCurrentArtwork()
 				log.Printf("Embedded artwork for track: %s (Brightness: %.2f, Warmth: %.2f, Complexity: %.2f)", path, feats.Brightness, feats.Warmth, feats.Complexity)
 			}
 		}
@@ -159,162 +308,275 @@ func (g *Game) Update() error {
 		g.pendingImgMu.Unlock()
 	}
 
-	if inpututil.IsKeyJustPressed(ebiten.KeyF11) {
-		ebiten.SetFullscreen(!ebiten.IsFullscreen())
+	if in.ToggleHUD {
+		g.hud.Toggle()
+		g.updateWindowTitle()
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyRight) {
+	if in.ResizeW > 0 && in.ResizeH > 0 && g.renderer != nil {
+		g.renderer.Resize(in.ResizeW, in.ResizeH)
+	}
+	if in.NextArtwork {
 		g.texLib.SwitchOnBeat()
+		g.syncCurrentArtwork()
+		g.triggerTransition(render.TransitionGlitchCut)
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyLeft) {
-		if len(g.texLib.Textures) > 0 {
-			g.texLib.Current = (g.texLib.Current - 1 + len(g.texLib.Textures)) % len(g.texLib.Textures)
-			g.texLib.Next = (g.texLib.Current + 1) % len(g.texLib.Textures)
-		}
+	if in.PrevArtwork {
+		g.texLib.SwitchPrev()
+		g.syncCurrentArtwork()
+		g.triggerTransition(render.TransitionCrossfade)
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyP) {
+	if in.TogglePause {
 		g.paused = !g.paused
 	}
 	if g.paused {
-		return nil
+		return
 	}
 
 	g.tickCount++
 
-	if g.audioCap != nil {
-		feat := g.audioCap.GetFeatures()
-
-		g.bpmEngine.ProcessSample(feat.Onset, feat.Bass)
-
-		// Smooth audio values
-		if feat.Bass > g.smoothBass {
-			g.smoothBass = lerp(g.smoothBass, feat.Bass, 0.15)
-		} else {
-			g.smoothBass = lerp(g.smoothBass, feat.Bass, 0.04)
-		}
-		if feat.Mid > g.smoothMid {
-			g.smoothMid = lerp(g.smoothMid, feat.Mid, 0.12)
-		} else {
-			g.smoothMid = lerp(g.smoothMid, feat.Mid, 0.03)
-		}
-		if feat.Treble > g.smoothTreble {
-			g.smoothTreble = lerp(g.smoothTreble, feat.Treble, 0.12)
-		} else {
-			g.smoothTreble = lerp(g.smoothTreble, feat.Treble, 0.03)
-		}
-
-		// ── Dynamic Act Selection based on audio energy profile ──
-		// Running exponential average over ~3-5 seconds (slow decay)
-		decay := float32(0.005) // Very slow — takes several seconds to shift acts
-		g.energyBassAvg = g.energyBassAvg*(1.0-decay) + g.smoothBass*decay
-		g.energyMidAvg = g.energyMidAvg*(1.0-decay) + g.smoothMid*decay
-		g.energyTrebleAvg = g.energyTrebleAvg*(1.0-decay) + g.smoothTreble*decay
-
-		// Determine dominant energy band
-		total := g.energyBassAvg + g.energyMidAvg + g.energyTrebleAvg + 0.001
-		bassRatio := g.energyBassAvg / total
-		midRatio := g.energyMidAvg / total
-		trebleRatio := g.energyTrebleAvg / total
-
-		// Target act: weighted centroid
-		// Bass-dominant → 0 (Monolith), Mid-dominant → 1 (Organism), Treble-dominant → 2 (Constellation)
-		targetAct := float32(0.0)*bassRatio + float32(1.0)*midRatio + float32(2.0)*trebleRatio
-
-		// Artwork complexity bias: simple covers nudge toward Monolith, complex covers nudge toward Constellation
-		artFeats := g.texLib.GetCurrentFeatures()
-		artBias := (artFeats.Complexity - 0.4) * 0.4
-		targetAct = float32(math.Max(0, math.Min(2.0, float64(targetAct+artBias))))
-
-		// Clamp and smooth transition to target
-		g.actBlend = lerp(g.actBlend, targetAct, 0.008) // Very slow transition
-
-		// Evolution: cumulative energy that grows continuously over the set
-		g.evolution += (g.smoothBass + g.smoothMid + g.smoothTreble) * 0.0003
-
-		if g.beatCooldown > 0 {
-			g.beatCooldown--
-		} else if feat.Onset > 0.78 {
-			g.texLib.SwitchOnBeat()
-			g.beatCooldown = 50
+	if g.transitionProg < 1.0 {
+		g.transitionProg += dt * 2.5
+		if g.transitionProg > 1.0 {
+			g.transitionProg = 1.0
 		}
 	}
-	return nil
-}
 
-func (g *Game) Draw(screen *ebiten.Image) {
-	w, h := screen.Bounds().Dx(), screen.Bounds().Dy()
+	feat := g.audioCap.GetFeatures()
 
-	elapsed := float32(time.Since(g.startTime).Seconds())
-	speed := g.currentMeta.Speed
-	if speed < 0.1 {
-		speed = 1.0
+	// Smooth audio values (decay rate 0.07 reaches <= 0.02 within 1s / 60 ticks of silence)
+	if feat.Bass > g.smoothBass {
+		g.smoothBass = lerp(g.smoothBass, feat.Bass, 0.15)
+	} else {
+		g.smoothBass = lerp(g.smoothBass, feat.Bass, 0.07)
 	}
-	t := elapsed * speed
-
-	var feat audio.AudioFeatures
-	if g.audioCap != nil {
-		feat = g.audioCap.GetFeatures()
+	if feat.Mid > g.smoothMid {
+		g.smoothMid = lerp(g.smoothMid, feat.Mid, 0.12)
+	} else {
+		g.smoothMid = lerp(g.smoothMid, feat.Mid, 0.07)
+	}
+	if feat.Treble > g.smoothTreble {
+		g.smoothTreble = lerp(g.smoothTreble, feat.Treble, 0.12)
+	} else {
+		g.smoothTreble = lerp(g.smoothTreble, feat.Treble, 0.07)
 	}
 
-	bpmState := g.bpmEngine.GetState()
-	currentPhoto := g.texLib.GetCurrentResized(w, h)
+	// Dynamic Act Selection based on audio energy profile
+	decay := float32(0.005)
+	g.energyBassAvg = g.energyBassAvg*(1.0-decay) + g.smoothBass*decay
+	g.energyMidAvg = g.energyMidAvg*(1.0-decay) + g.smoothMid*decay
+	g.energyTrebleAvg = g.energyTrebleAvg*(1.0-decay) + g.smoothTreble*decay
+
+	total := g.energyBassAvg + g.energyMidAvg + g.energyTrebleAvg + 0.001
+	bassRatio := g.energyBassAvg / total
+	midRatio := g.energyMidAvg / total
+	trebleRatio := g.energyTrebleAvg / total
+
+	targetAct := float32(0.0)*bassRatio + float32(1.0)*midRatio + float32(2.0)*trebleRatio
+
 	artFeats := g.texLib.GetCurrentFeatures()
+	artBias := (artFeats.Complexity - 0.4) * 0.4
+	targetAct = float32(math.Max(0, math.Min(2.0, float64(targetAct+artBias))))
 
-	uniforms := map[string]any{
-		"Time":           t,
-		"ScreenSize":     []float32{float32(w), float32(h)},
-		"Bass":           feat.Bass,
-		"Mid":            feat.Mid,
-		"Treble":         feat.Treble,
-		"Onset":          feat.Onset,
-		"HueOffset":      g.currentMeta.HueOffset,
-		"GeoMode":        float32(g.currentMeta.GeoMode),
-		"SmoothedBass":   g.smoothBass,
-		"SmoothedMid":    g.smoothMid,
-		"SmoothedTreble": g.smoothTreble,
-		"BPM":            bpmState.BPM,
-		"BeatPhase":      bpmState.BeatPhase,
-		"BarCount":       float32(bpmState.BarCount),
-		"ActBlend":       g.actBlend,
-		"Evolution":      g.evolution,
-		"ArtColor1":      []float32{artFeats.DominantColors[0][0], artFeats.DominantColors[0][1], artFeats.DominantColors[0][2]},
-		"ArtColor2":      []float32{artFeats.DominantColors[1][0], artFeats.DominantColors[1][1], artFeats.DominantColors[1][2]},
-		"ArtColor3":      []float32{artFeats.DominantColors[2][0], artFeats.DominantColors[2][1], artFeats.DominantColors[2][2]},
-		"ArtBrightness":  artFeats.Brightness,
-		"ArtWarmth":      artFeats.Warmth,
-		"ArtComplexity":  artFeats.Complexity,
-		"ArtContrast":    artFeats.Contrast,
+	g.actBlend = lerp(g.actBlend, targetAct, 0.008)
+
+	// Discrete active act with hysteresis so we never blend two SDFs (Task 6)
+	nextAct := render.WorldID(int(math.Round(float64(g.actBlend))))
+	if nextAct < render.WorldMonolith {
+		nextAct = render.WorldMonolith
+	} else if nextAct > render.WorldConstellation {
+		nextAct = render.WorldConstellation
+	}
+	if g.lockedWorld != nil {
+		nextAct = *g.lockedWorld
+	}
+	if nextAct != g.activeAct && g.transitionProg >= 1.0 {
+		_ = g.renderer.Prewarm(nextAct)
+		g.prevAct = g.activeAct
+		g.activeAct = nextAct
+		g.triggerTransition(render.TransitionCrossfade)
 	}
 
-	g.postPipeline.Render(screen, func(target *ebiten.Image) {
-		op := &ebiten.DrawRectShaderOptions{}
-		op.Images[0] = currentPhoto
-		op.Images[1] = currentPhoto
-		op.Uniforms = uniforms
+	g.evolution += (g.smoothBass + g.smoothMid + g.smoothTreble) * 0.0003
 
-		currentShader := g.shaderWatcher.GetShader()
-		target.DrawRectShader(w, h, currentShader, op)
-	}, uniforms)
+	if g.beatCool > 0 {
+		g.beatCool--
+	} else if feat.Onset > 0.78 {
+		g.texLib.SwitchOnBeat()
+		g.syncCurrentArtwork()
+		g.triggerTransition(render.TransitionFlash)
+		g.beatCool = 50
+	}
+
+	if g.tickCount%30 == 0 || g.reloadNoticeUntil.Load() != 0 {
+		g.updateWindowTitle()
+	}
 }
 
-func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
-	return outsideWidth, outsideHeight
+func (g *Game) Run() error {
+	for {
+		now := time.Now()
+		dt := float32(now.Sub(g.lastStep).Seconds())
+		if dt <= 0 || dt > 0.25 {
+			dt = 1.0 / 60.0
+		}
+		g.lastStep = now
+
+		in := g.renderer.PollInput()
+		if in.Quit {
+			return nil
+		}
+
+		g.Step(in, dt)
+
+		meta := g.metaReader.GetCurrent()
+		elapsed := float32(now.Sub(g.startTime).Seconds())
+		speed := meta.Speed
+		if speed < 0.1 {
+			speed = 1.0
+		}
+		t := elapsed * speed
+
+		feat := g.audioCap.GetFeatures()
+		clk := g.audioCap.GetClock()
+		artFeats := g.texLib.GetCurrentFeatures()
+
+		g.populateFrame(t, dt, meta, feat, clk, artFeats)
+		if g.showEng != nil && g.lockedWorld == nil {
+			sf := g.showEng.Step(clk, feat, in, dt)
+			sf.ArtFeatures = g.frame.ArtFeatures
+			sf.ShowHUD = g.frame.ShowHUD
+			sf.TestPattern = g.frame.TestPattern
+			sf.LatencyMs = g.audioCap.GetLatencyMs()
+			g.frame = sf
+		}
+
+		stats, err := g.renderer.Draw(&g.frame)
+		if err != nil {
+			return err
+		}
+		g.lastStats = stats
+		if stats.HotReloaded {
+			g.reloadNoticeUntil.Store(now.Add(2500 * time.Millisecond).UnixNano())
+			g.updateWindowTitle()
+		}
+	}
 }
 
 func main() {
-	ebiten.SetWindowSize(1280, 720)
-	ebiten.SetWindowTitle("Audio-Visualizer (3D Audio-Reactive GPU Engine)")
-	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	runtime.LockOSThread()
 
-	game, err := NewGame()
+	rendererBackend := flag.String("renderer", "wgpu", "renderer backend: wgpu (default) or ebiten (requires -tags legacy)")
+	replayPath := flag.String("replay", "", "run visuals from a WAV file instead of loopback capture")
+	testPattern := flag.String("testpattern", "", "optional test pattern (e.g. 'ramp' for 0-5% gray ramp)")
+	qualityTier := flag.String("tier", "Ultra", "quality tier: Auto, Low, Medium, High, Ultra")
+	winWidth := flag.Int("width", 1920, "window width in physical pixels")
+	winHeight := flag.Int("height", 1080, "window height in physical pixels")
+	vsync := flag.Bool("vsync", true, "enable vertical sync frame pacing")
+	worldFlag := flag.String("world", "auto", "active world: auto (v2 Show Engine, default), colossus, monolith, organism, or constellation")
+	worldFile := flag.String("world-file", "shows/worlds/chrome_colossus.yaml", "path to world YAML file for look-dev and presets")
+	lookDev := flag.Bool("lookdev", false, "enable live look-dev web control panel on 127.0.0.1:7777")
+	lookDevAddr := flag.String("lookdev-addr", "", "custom listen address for live look-dev panel (e.g. 127.0.0.1:7777)")
+	enableShow := flag.Bool("show", true, "enable full Phase 4-10 Art Director + Director + Vault Show Engine")
+	libraryDir := flag.String("library", "", "local music library root directory for matching GSMTC playback & pre-analysis")
+	spotifyTok := flag.String("spotify-token", os.Getenv("SPOTIFY_ACCESS_TOKEN"), "optional Spotify OAuth bearer token for live queue lookahead")
+	sidecarURL := flag.String("sidecar", "http://127.0.0.1:8765", "Python ML sidecar URL")
+	autoSidecar := flag.Bool("auto-sidecar", false, "automatically start sidecars/ml/server.py if cached CUDA venv is available")
+	ddpAddr := flag.String("ddp", "", "optional WLED DDP target host:port (e.g. 192.168.1.50:4048)")
+	oscAddr := flag.String("osc", ":9001", "UDP OSC performer control listen address (empty to disable)")
+	stageLink := flag.String("stagelink", "", "optional Phase 10 live UE5 StageLink UDP target (e.g. 127.0.0.1:9750)")
+	boxMode := flag.Bool("box-mode", false, "start in Phase 9 Fourth-Wall Box Mode off-axis projection")
+	calibrate := flag.Bool("calibrate", false, "enable Phase 6 synchronized click+flash latency calibration pulses")
+	allowCloud := flag.Bool("cloud", false, "allow optional online cover / MusicBrainz / Claude Vision lookups")
+	flag.Parse()
+
+	var r render.Renderer
+	switch *rendererBackend {
+	case "wgpu":
+		r = wgpurender.New()
+	case "ebiten":
+		r = ebitenrender.New()
+	default:
+		log.Fatalf("unknown -renderer=%q (want wgpu or ebiten)", *rendererBackend)
+	}
+
+	ldAddr := *lookDevAddr
+	if *lookDev && ldAddr == "" {
+		ldAddr = "127.0.0.1:7777"
+	}
+
+	if err := r.Init(render.Config{
+		Width:       *winWidth,
+		Height:      *winHeight,
+		Title:       "Audio-Visualizer (Colossus WebGPU HDR Engine)",
+		VSync:       *vsync,
+		QualityTier: *qualityTier,
+		TestPattern: *testPattern,
+		ShaderDir:   "shaders",
+		WorldPath:   *worldFile,
+		LookDevAddr: ldAddr,
+	}); err != nil {
+		log.Fatal(err)
+	}
+	defer r.Close()
+
+	if wr, ok := r.(*wgpurender.WGPURenderer); ok && wr.LookDevAddr() != "" {
+		log.Printf("Look-dev control panel listening at http://%s (saving to %s)", wr.LookDevAddr(), *worldFile)
+	}
+
+	var showCfg *show.Config
+	if *enableShow {
+		sc := show.DefaultConfig()
+		sc.LibraryDir = *libraryDir
+		sc.SpotifyToken = *spotifyTok
+		sc.SidecarURL = *sidecarURL
+		sc.AutoSidecar = *autoSidecar
+		sc.ReplayWAV = *replayPath
+		sc.DDPAddr = *ddpAddr
+		sc.OSCAddr = *oscAddr
+		sc.StageLink = *stageLink
+		sc.BoxMode = *boxMode
+		sc.Calibrate = *calibrate
+		sc.AllowCloud = *allowCloud
+		showCfg = &sc
+	}
+
+	game, err := NewGame(r, *replayPath, showCfg)
 	if err != nil {
 		log.Fatal(err)
 	}
+	if game.showEng != nil {
+		defer game.showEng.Close()
+	}
+	var activeWorldInit render.WorldID = render.WorldChromeColossus
+	switch *worldFlag {
+	case "colossus", "chrome_colossus":
+		w := render.WorldChromeColossus
+		game.lockedWorld = &w
+		activeWorldInit = w
+	case "monolith":
+		w := render.WorldMonolith
+		game.lockedWorld = &w
+		activeWorldInit = w
+	case "organism":
+		w := render.WorldOrganism
+		game.lockedWorld = &w
+		activeWorldInit = w
+	case "constellation":
+		w := render.WorldConstellation
+		game.lockedWorld = &w
+		activeWorldInit = w
+	case "auto":
+		// Start in Chrome Colossus stage cleanly while Show Engine loads ShowScripts asynchronously
+		activeWorldInit = render.WorldChromeColossus
+	default:
+		log.Fatalf("unknown -world=%q (want colossus, monolith, organism, constellation, or auto)", *worldFlag)
+	}
+	game.activeAct = activeWorldInit
+	game.prevAct = activeWorldInit
 	defer game.audioCap.Stop()
 	defer game.metaReader.Stop()
-	defer game.shaderWatcher.Stop()
-	defer game.postPipeline.Stop()
 
-	if err := ebiten.RunGame(game); err != nil {
+	if err := game.Run(); err != nil {
 		log.Fatal(err)
 	}
 }

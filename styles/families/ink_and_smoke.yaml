@@ -1,0 +1,55 @@
+id: ink_and_smoke
+name: Ink & Smoke
+value_key: mist
+void_mode_default: true
+layer1_shells: [rice_paper_infinity, charcoal_mist_chamber, sumi_fluid_void]
+sky_presets: [silver_mist_gradient, rice_paper_diffused, graphite_fog]
+palette:
+  neutrals: [warm ivory paper, sumi soot, silver graphite]
+  neutral_hexes: ["#E5E1D8", "#4D4C4A", "#0E0E10"]
+  accent_from_cover: true
+  accent_hue_range_deg: [0, 360]
+  default_accent: "#B8332A"
+environments: [ink_water_tank, parchment_horizon, mist_pavilion, floating_calligraphy_void]
+heroes: [suspended_ink_dancer, calligraphic_ribbon_sculpture, porcelain_mask, crane_origami_flock]
+materials: [washi_paper, suspended_carbon_ink, matte_porcelain, translucent_silk]
+lights:
+  key: soft_side_paper_diffuser
+  rim: crisp_backlight_silhouette
+  practicals: vermilion_seal_ember
+  beams: diffused_paper_shafts
+atmosphere:
+  haze: suspended_smoke_plume
+  particles: fine_ash_dust
+fx: [fluid_ink_curl, paper_grain, slow_smoke_bloom, brush_wash]
+camera:
+  lenses_mm: [50, 85, 135]
+  moves: [near_still_float, ultra_slow_push, contemplative_pan]
+  cut_rate: low
+  handheld: 0.0
+grade:
+  exposure_ev: 0.0
+  contrast: 1.1
+  bloom_threshold: 0.88
+  grain: 0.16
+  lut: sumi_silver_vermilion
+motion: meditative_calligraphic
+transitions: [ink_bleed_dissolve, crossfade_breath, soft_fade_out]
+reaction:
+  kick: ink_plume_expansion
+  snare: vermilion_seal_flash
+  hat: ash_drift_spark
+  vocal: calligraphy_ribbon_sweep
+  bass: smoke_viscosity_swell
+visual_keywords: [ink, smoke, white, black, minimal, painting, paper, ghost, fog, monochrome, piano, mist]
+music_fit:
+  valence: [0.1, 0.65]
+  arousal: [0.05, 0.55]
+  organic: [0.6, 1.0]
+  darkness: [0.25, 0.75]
+  genres:
+    ambient: 0.95
+    neoclassical: 0.98
+    soundtrack: 0.92
+    classical: 0.9
+    post-rock: 0.75
