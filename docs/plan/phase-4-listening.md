@@ -92,4 +92,27 @@ The Go side sends a file path; the sidecar returns JSON. Run as soon as a track 
 
 ## Results
 
-(Fill in.)
+Implemented Phase 4 foundation packages, optional CUDA ML sidecar, and extended `cmd/analyze` CLI on branch `phase-4-listening`:
+
+- **`internal/context`** (`oklab.go`, `cover.go`, `tags.go`, `context_test.go`):
+  - Exact sRGB ↔ Linear RGB ↔ OKLab conversion, deterministic k-means 6-cluster palette + chroma-weighted accent selection, mean luma, contrast, warmth, edge density, cover embedding, rule-based offline semantics + optional local VLM/Claude Vision hook (`COLOSSUS_VLM_URL` / `ANTHROPIC_API_KEY`), local/embedded/AssetsDir/optional cloud `CoverResolver`, canonical `NormalizeTrackKey` / `NormalizeAlbumKey` / `NormalizeTags`, and optional MusicBrainz XML tag client.
+  - Verified with `go test -v ./internal/context/...` -> 4/4 tests PASS (`TestOKLabRoundTrip`, `TestExtractOKLabPaletteAndAccent`, `TestAnalyzeRealCoversInAssets`, `TestNormalizeKeysAndTags`, including real covers in `assets/`).
+- **`internal/source`** (`types.go`, `tags_parse.go`, `library.go`, `spotify.go`, `source_test.go`):
+  - Pure-Go metadata + embedded artwork parser across WAV, FLAC (Vorbis comments + `METADATA_BLOCK_PICTURE`), MP3 (ID3v2.3/2.4 frames + `APIC`), OGG Vorbis, and M4A/MP4 (`ilst` + `covr`).
+  - Recursive library scanner + album grouping + GSMTC (`ear.MediaSnapshot`) key matching, M3U/M3U8 parser, `LocalQueueProvider`, `SpotifyQueueProvider` (`/v1/me/player/queue` 5s polling + `OfflineQueueFallback`).
+  - Verified with `go test -v ./internal/source/...` -> 2/2 tests PASS.
+- **`internal/listen`** (`types.go`, `mood.go`, `memory.go`, `sidecar.go`, `store.go`, `listen_test.go`):
+  - `TrackProfile`, multi-axis `MoodVector` (valence, energy, tension, warmth, intimacy, euphoria, scale), `MoodCurve`, cover/genre/audio fusion (`FuseMood`), `SpearmanCorrelation`, `LiveMemoryRecorder` & `AlignReplay` (<10 ms Song Memory replay sync via compact 50 Hz onset correlation without storing raw audio), `SidecarClient`, pure-Go `AnalyzeWAVOffline` fallback, and atomic JSON `ProfileStore`.
+  - Verified with `go test -v ./internal/listen/...` -> 4/4 tests PASS (`TestMoodFusionClampingAndSpearman`, `TestSongMemoryRecordAndSub10msReplayAlignment`, `TestOfflineWAVBuildProfileAndStoreRoundTrip`, `TestSidecarHTTPClient`).
+- **`sidecars/ml`** (`server.py`, `README.md`):
+  - Localhost HTTP/JSON server (`127.0.0.1:8765`) wired to pre-cached CUDA weights (`E:\torch-cache`) for `Beat This!`, `HTDemucs` (condensed 5 Hz 4-stem envelopes), `librosa` (Krumhansl-Schmuckler key/mode, sections, moments, 50 Hz onset envelope), and `MiDaS DPT_SwinV2_T_256` cover depth contrast/bounds.
+  - Live-verified against `assets/album_Sigur_R_s_g_tis_Byrjun.jpg` and `spikes/spike-d-ml/out/test_track_4min.wav` (240s track):
+    - `POST /cover`: `27940 ms` cold load + CUDA inference (`model_used=midas_swinv2_tiny_256`, `depth_contrast=0.6187`, `foreground_pct=0.2409`).
+    - `POST /analyze`: `65500 ms` cold load + CUDA inference (`bpm=130.43`, `beats=513`, `key=A minor`, `sections=9`, `moments=4`, `stems_drums=1200`, `onsets=12001`, `models=beat_this,librosa_structure_key,htdemucs`).
+- **`cmd/analyze`** (`main.go`, `main_test.go`):
+  - Extended CLI preserving `.frec` and `.beats.csv` export while also generating full `TrackProfile` JSON (`-out-json`, default `<track>.profile.json`), cover analysis (`-cover` or auto-resolve), optional Python sidecar enrichment (`-sidecar`), and structured console summary.
+  - Verified with `go test -v ./cmd/analyze/...` (PASS) and full suite `go test ./internal/context/... ./internal/source/... ./internal/listen/... ./internal/ear/... ./internal/replay/... ./cmd/... && go build ./...` (PASS).
+
+### Acceptance status notes
+- Programmatic unit/integration verification, offline Song Memory <10 ms alignment, local/Spotify queue lookahead logic, and live CUDA sidecar inference all verified.
+- Checkboxes above requiring the owner's 30-track hand-labeled music corpus, human beat/boundary labels, and human 1–5 valence/arousal & cover-accuracy ratings remain unchecked until that evaluation run.
