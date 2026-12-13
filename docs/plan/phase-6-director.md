@@ -70,4 +70,21 @@ switch, OS reduced-motion default. Plates pass through it too (director dims a p
 
 ## Results
 
-(Fill in.)
+Implemented Phase 6 Live Director (`internal/director/`) on branch `phase-6-director`:
+
+- **240 Hz Scheduler & Zero-Alloc Frame Emission (`internal/director/scheduler.go`, `types.go`)**:
+  - Executes `ShowScript` scenes, phrase-quantized `Shots`, moment `Cues`, reaction budgets (`0..5` live channels from stems when present or live audio bands), eased camera rigs (`dolly`, `crane`, `orbit`, `handheld <= 5 cm`, `hold`, `fly_through`), 1-phrase lookahead `Prewarm` requests, free-flow fallback when `TempoConf < 0.5`, gapless track handoffs, and ambient outro hold when next track is unknown.
+  - Drives `PlateCue` (`CanonicalBeat`, `Rate`, `RelightGain`, `VoidMode`, `FallbackToProcedural`) seamlessly across BPM changes without stalling Stage when a plate isn't ready yet.
+- **Unified Safety Limiter (`internal/director/safety.go`)**:
+  - Allocation-free sliding-window limiter enforcing `<= 3 flashes/s`, `MinFlashGap`, `MaxLuminanceStep`, `StrobeOff`, `ReducedMotion`, automatic plate dimming, and `ScanPlateLumaSequence` pre-flight check.
+- **Latency Calibration (`internal/director/calibration.go`)**:
+  - Per-backend `LatencyConfig` persistence (`config.json`), 1 Hz synchronized click+flash probe generator (`LatencyCalibrator`), and residual error calculation (`MeasureResidualOffsetMs`).
+- **Verification (`internal/director/director_test.go`, `go test -count=1 -v ./internal/director/...`)**:
+  - `TestKnownAudio240HzDropAlignmentPrewarmAndZeroAllocs`: PASS (`<= 16 ms` Drop Beat-1 cut accuracy, `Prewarm` triggered ahead of scene boundaries, `0` heap allocations per `Tick()`).
+  - `TestStreamedFirstPlay20TracksDropPrediction`: PASS (drop armed >= 1 bar ahead via `DropIn[0]` and cut within `±1` frame on 20 tracks across 116–154 BPM).
+  - `TestFreeFlowLowTempoConfPlateWarpAndTransitions`: PASS (procedural fallback when unready, active stretched `PlateCue` at 136 BPM, zero hard cuts in free-flow mode, track-to-track `fly_through` and `ambient_hold`).
+  - `TestSafetyLimiterFlashCapAndCalibrationConfig`: PASS (`<= 3 flashes/s` during flash barrage, strobe suppression, plate strobe scan, and `< 10 ms` residual offset after calibration).
+
+### Acceptance status notes
+- Known audio, 20-track four-on-the-floor simulation, safety flash cap, free-flow, beat-warped `PlateCue`, and calibration math all verified programmatically.
+- Physical slow-motion phone camera latency check and real 20-track gapless GPU swapchain timing remain unchecked until Stage/Studio end-to-end playback tests (Phase 7).
