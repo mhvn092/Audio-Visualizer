@@ -9,27 +9,32 @@ function Await($WinRtTask, $ResultType) {
     $netTask.Result
 }
 
-# Method 1: WinRT GSMTC (works with Spotify, Chrome/Edge YouTube, modern players)
+function Test-IsVideoMedia($title, $artist, $appId) {
+    $a = "$appId".ToLower()
+    foreach ($va in @('potplayer', 'mpc-hc', 'mpc-be', 'mpv', 'zunevideo', 'netflix', 'primevideo', 'plex', 'kodi')) {
+        if ($a.Contains($va)) { return $true }
+    }
+    $c = "$title $artist".ToLower()
+    foreach ($tok in @('.mkv', '.mp4', '.avi', '.mov', '.wmv', '.m4v', '.webm', 'brrip', 'bdrip', 'bluray', 'webrip', 'web-dl', 'hdrip', '720p', '1080p', '2160p', 'mkvcage', 'yify', 'x264', 'x265')) {
+        if ($c.Contains($tok)) { return $true }
+    }
+    if ($a.Contains('vlc') -and [string]::IsNullOrWhiteSpace($artist)) { return $true }
+    return $false
+}
+
+# Method 1: WinRT GSMTC (works with Spotify, Chrome/Edge YouTube, modern music players; skips video apps/movies)
 try {
     [void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
 
     $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
-
-    $session = $mgr.GetCurrentSession()
-    if ($null -ne $session) {
-        $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-        if ($null -ne $props -and $props.Title -ne '') {
-            Write-Host "$($props.Title)|$($props.Artist)" -NoNewline
-            exit 0
-        }
-    }
-
     $sessions = $mgr.GetSessions()
     foreach ($s in $sessions) {
         $props = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
         if ($null -ne $props -and $props.Title -ne '') {
-            Write-Host "$($props.Title)|$($props.Artist)" -NoNewline
-            exit 0
+            if (-not (Test-IsVideoMedia $props.Title $props.Artist $s.SourceAppUserModelId)) {
+                Write-Host "$($props.Title)|$($props.Artist)" -NoNewline
+                exit 0
+            }
         }
     }
 } catch {}
@@ -171,12 +176,11 @@ public class WmpLiveListView {
         Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
         $activeTrackStr = [WmpLiveListView]::GetActiveTrack($wmpProc.MainWindowHandle, $wmpProc.Id)
         if (-not [string]::IsNullOrWhiteSpace($activeTrackStr)) {
-            # Format is usually "Title - Artist" or "Title"
             $parts = $activeTrackStr -split '\s*-\s*', 2
             if ($parts.Count -ge 2) {
                 Write-Host "$($parts[0])|$($parts[1])" -NoNewline
             } else {
-                Write-Host "$($parts[0])|Sigur Rós" -NoNewline
+                Write-Host "$($parts[0])|" -NoNewline
             }
             exit 0
         }
@@ -198,15 +202,21 @@ foreach ($p in $procs) {
     }
 
     if ($name -match 'chrome|msedge|firefox') {
-        if ($title -match '(.+)\s*-\s*YouTube$') {
+        if ($title -match '(.+)\s*-\s*(YouTube Music|YouTube)(?:\s*-\s*.*)?$') {
             $ytTitle = $Matches[1].Trim()
-            Write-Host "$ytTitle|YouTube" -NoNewline
-            exit 0
+            if (-not (Test-IsVideoMedia $ytTitle '' $name)) {
+                Write-Host "$ytTitle|YouTube" -NoNewline
+                exit 0
+            }
         }
     }
 
-    if ($name -match 'vlc|foobar|musicbee|aimp') {
+    if ($name -match 'foobar|musicbee|aimp') {
         Write-Host "$title|$name" -NoNewline
+        exit 0
+    }
+    if ($name -eq 'vlc' -and -not (Test-IsVideoMedia $title '' $name)) {
+        Write-Host "$title|VLC" -NoNewline
         exit 0
     }
 }

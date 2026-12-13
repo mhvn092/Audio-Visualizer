@@ -203,8 +203,8 @@ func NewGame(r render.Renderer, replayPath string, showCfg *show.Config) (*Game,
 		texLib:          lib,
 		imgFetcher:      gfx.NewImageFetcher(),
 		pendingImgPaths: make([]string, 0),
-		activeAct:       render.WorldMonolith,
-		prevAct:         render.WorldMonolith,
+		activeAct:       render.WorldChromeColossus,
+		prevAct:         render.WorldChromeColossus,
 		transitionProg:  1.0,
 		lastArtIdx:      -1,
 	}
@@ -545,32 +545,32 @@ func main() {
 	if game.showEng != nil {
 		defer game.showEng.Close()
 	}
+	var activeWorldInit render.WorldID = render.WorldChromeColossus
 	switch *worldFlag {
 	case "colossus", "chrome_colossus":
 		w := render.WorldChromeColossus
 		game.lockedWorld = &w
-		game.activeAct = w
-		game.prevAct = w
+		activeWorldInit = w
 	case "monolith":
 		w := render.WorldMonolith
 		game.lockedWorld = &w
-		game.activeAct = w
-		game.prevAct = w
+		activeWorldInit = w
 	case "organism":
 		w := render.WorldOrganism
 		game.lockedWorld = &w
-		game.activeAct = w
-		game.prevAct = w
+		activeWorldInit = w
 	case "constellation":
 		w := render.WorldConstellation
 		game.lockedWorld = &w
-		game.activeAct = w
-		game.prevAct = w
+		activeWorldInit = w
 	case "auto":
-		// Automatic audio-driven cycling across the 3 SDF acts
+		// Start in Chrome Colossus stage cleanly while Show Engine loads ShowScripts asynchronously
+		activeWorldInit = render.WorldChromeColossus
 	default:
 		log.Fatalf("unknown -world=%q (want colossus, monolith, organism, constellation, or auto)", *worldFlag)
 	}
+	game.activeAct = activeWorldInit
+	game.prevAct = activeWorldInit
 	defer game.audioCap.Stop()
 	defer game.metaReader.Stop()
 

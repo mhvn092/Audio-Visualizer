@@ -80,24 +80,28 @@ func (mr *MetadataReader) Start() {
 
 			if useWinRT {
 				snap, err := winrt.QueryCurrentSession()
-				if err == nil && snap != nil {
+				if err == nil && snap != nil && snap.Title != "" {
 					title = snap.Title
 					artist = snap.Artist
 					album = snap.Album
 					isPlaying = snap.IsPlaying
 					pos = snap.Position
 					lastUpdated = snap.LastUpdated
-				} else if err != nil {
-					// Fall back to PS if WinRT errored
-					if time.Since(lastPSCheck) >= 10*time.Second {
+				} else {
+					// Fall back to PowerShell (WMP Legacy, Spotify, YouTube tabs) when GSMTC has no music session
+					if time.Since(lastPSCheck) >= 3*time.Second {
 						title, artist = queryPowershellMedia()
 						lastPSCheck = time.Now()
+					} else {
+						return
 					}
 				}
 			} else {
-				if time.Since(lastPSCheck) >= 10*time.Second {
+				if time.Since(lastPSCheck) >= 3*time.Second {
 					title, artist = queryPowershellMedia()
 					lastPSCheck = time.Now()
+				} else {
+					return
 				}
 			}
 

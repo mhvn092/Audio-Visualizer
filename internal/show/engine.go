@@ -152,28 +152,29 @@ func NewEngine(cfg Config) (*Engine, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	eng := &Engine{
-		cfg:         cfg,
-		ctx:         ctx,
-		cancel:      cancel,
-		lib:         lib,
-		artDir:      ad,
-		feedback:    fb,
-		safety:      safety,
-		calibrator:  director.NewLatencyCalibrator(time.Second),
-		latency:     lat,
-		vlt:         vlt,
-		leases:      leases,
-		planner:     planner,
-		profiles:    profStore,
-		sidecar:     scClient,
-		resolver:    vctx.NewCoverResolver(cfg.AssetsDir, cfg.AllowCloud),
-		perf:        room.NewPerformerState(),
-		headTrack:   room.NewHeadTracker(),
-		scanner:     source.NewLibraryScanner(),
-		plateReady:  make(map[string]director.PlateReadyInfo),
-		boxMode:     cfg.BoxMode,
-		calibrateOn: cfg.Calibrate,
-		trackEvents: make(chan trackReq, 16),
+		cfg:          cfg,
+		ctx:          ctx,
+		cancel:       cancel,
+		lib:          lib,
+		artDir:       ad,
+		feedback:     fb,
+		safety:       safety,
+		calibrator:   director.NewLatencyCalibrator(time.Second),
+		latency:      lat,
+		vlt:          vlt,
+		leases:       leases,
+		planner:      planner,
+		profiles:     profStore,
+		sidecar:      scClient,
+		resolver:     vctx.NewCoverResolver(cfg.AssetsDir, cfg.AllowCloud),
+		perf:         room.NewPerformerState(),
+		headTrack:    room.NewHeadTracker(),
+		scanner:      source.NewLibraryScanner(),
+		plateReady:   make(map[string]director.PlateReadyInfo),
+		activeFamily: "chrome_cathedral",
+		boxMode:      cfg.BoxMode,
+		calibrateOn:  cfg.Calibrate,
+		trackEvents:  make(chan trackReq, 16),
 	}
 
 	eng.dir = director.NewDirector(lat, safety, func(req director.PrewarmRequest) {
@@ -568,6 +569,9 @@ func (e *Engine) Step(clk clock.Clock, feat clock.Features, in render.InputEvent
 	}
 
 	df := e.dir.Tick(clk, feat, dtSec)
+	if df.Look.FamilyID == "" {
+		df.Look.FamilyID = e.ActiveFamily()
+	}
 
 	// Apply live PerformerState overrides safely
 	e.applyPerformerOverrides(&df)
