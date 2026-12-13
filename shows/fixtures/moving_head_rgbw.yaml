@@ -1,0 +1,17 @@
+id: moving_head_rgbw
+name: Generic 11-Ch RGBW Moving Head
+universe: 1
+start_channel: 1
+channels:
+  pan: 1
+  pan_fine: 2
+  tilt: 3
+  tilt_fine: 4
+  dimmer: 5
+  shutter_strobe: 6
+  red: 7
+  green: 8
+  blue: 9
+  white: 10
+  prism: 11
+allow_strobe: true

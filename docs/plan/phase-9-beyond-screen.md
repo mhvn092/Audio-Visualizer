@@ -41,4 +41,19 @@ model on CPU/NPU) with smoothing; a fixed sweet spot without a webcam.
 
 ## Results
 
-(Fill in.)
+## Results
+
+Implemented Phase 9 Room Lights, Fixture Profiles, Box Mode Off-Axis Projection, Dual Display Config, and OSC Performer Tooling (`internal/room/`, `shows/fixtures/`) on branch `phase-9-beyond-screen`:
+
+- **Room Lighting Protocols (`internal/room/ddp.go`, `shows/fixtures/*.yaml`)**:
+  - Added WLED DDP UDP packet builder (`BuildDDPPacket` + rate-limited 40–60 Hz `UDPRoomSender`), Philips Hue Entertainment frame builder (`BuildHueEntertainmentFrame`, washes only with zero strobe spikes), Art-Net (`BuildArtNetDMX`) and sACN E1.31 (`BuildSACNPacket`) encoders driven by fixture YAML definitions (`moving_head_rgbw.yaml`, `led_bar_pixel.yaml`).
+- **Box Mode Fourth-Wall Projection (`internal/room/boxmode.go`)**:
+  - `HeadTracker` (exponentially smoothed viewer coordinates with graceful settle to fixed `SweetSpotM` after 400 ms tracking loss) + `ComputeOffAxisProjection` (Kooima generalized asymmetric column-major projection matrix for WebGPU Stage).
+- **Performer Control & Dual Outputs (`internal/room/performer.go`)**:
+  - `DisplayRole` (Control + Stage dual display + Spout/NDI flags), thread-safe `PerformerState` (`IntensityFader`, `StrobeKill`, `ManualBlackout`, `ForceFamilyID`), and stdlib OSC packet parser (`ParseOSCMessage` / `ApplyOSC`).
+- **Verification**:
+  - `go test -count=1 -v ./internal/room/...` -> PASS (`TestRoomDDPArtNetSACNHueAndFixtures` including live UDP loopback receive, `TestBoxModeOffAxisAndFallbackSmoothing`, `TestPerformerOSCCuesAndStrobeKill`).
+
+### Acceptance status notes
+- UDP DDP loopback transmission, Art-Net/sACN/Hue protocol builders, Fixture YAML loading, asymmetric off-axis projection math + tracking-loss recovery, and OSC performer state passed.
+- Physical room-fixture phone video calibration, webcam landmark runtime integration, and OBS Spout/NDI capture checks remain unchecked for hardware setup verification.

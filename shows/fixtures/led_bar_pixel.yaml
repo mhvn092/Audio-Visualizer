@@ -1,0 +1,12 @@
+id: led_bar_pixel
+name: Wall Wash LED Bar (RGBW)
+universe: 1
+start_channel: 17
+channels:
+  dimmer: 1
+  red: 2
+  green: 3
+  blue: 4
+  white: 5
+  strobe: 6
+allow_strobe: false
