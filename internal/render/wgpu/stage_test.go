@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"encoding/binary"
 	"math"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"visualizer/internal/artdir"
 	"visualizer/internal/clock"
 	"visualizer/internal/director"
+	"visualizer/internal/render"
 )
 
 func TestStageCompositorWGSLCompilesToSPIRV(t *testing.T) {
@@ -95,5 +97,90 @@ func TestDirectorToRenderFrameCoversAll13Families(t *testing.T) {
 		if rf.LookOverride == "" || rf.CameraShot == "" || math.IsNaN(float64(rf.Dissolve)) {
 			t.Fatalf("invalid render.Frame mapping for family %q: %+v", id, rf)
 		}
+	}
+}
+
+func TestStagePlatePassRendersAndReadsBackGPU(t *testing.T) {
+	r := New()
+	if err := r.Init(render.Config{
+		Width:    160,
+		Height:   90,
+		Headless: true,
+	}); err != nil {
+		t.Skipf("headless WebGPU GPU init unavailable in this environment: %v", err)
+	}
+	defer r.Close()
+
+	// Build a compact 16x16 RGB + 8x8 RGBA16F G-buffer plate ring cleanly
+	m := PlateManifest{
+		PlateID:        "gpu_smoke_plate",
+		Width:          16,
+		Height:         16,
+		GBuffWidth:     8,
+		GBuffHeight:    8,
+		Frames:         2,
+		CanonicalBeats: 4,
+	}
+	ring := NewPlateRingBuffer(m, 16)
+	rgb := make([]byte, 16*16*4)
+	gb := make([]byte, 8*8*8)
+	for i := 0; i < 16*16; i++ {
+		rgb[i*4+0], rgb[i*4+1], rgb[i*4+2], rgb[i*4+3] = 220, 90, 45, 255
+	}
+	for i := 0; i < 8*8; i++ {
+		binary.LittleEndian.PutUint16(gb[i*8+0:], f32ToF16(0.4))
+		binary.LittleEndian.PutUint16(gb[i*8+2:], f32ToF16(0.5))
+		binary.LittleEndian.PutUint16(gb[i*8+4:], f32ToF16(0.5))
+		binary.LittleEndian.PutUint16(gb[i*8+6:], f32ToF16(1.0)) // solid matte hero
+	}
+	ring.mu.Lock()
+	ring.slots = []PlateRingSlot{
+		{FrameIndex: 0, RGBBytes: rgb, GBuffBytes: gb},
+		{FrameIndex: 1, RGBBytes: rgb, GBuffBytes: gb},
+	}
+	ring.ready = true
+	ring.mu.Unlock()
+
+	if err := r.UploadPlateRing("gpu_smoke_plate", ring); err != nil {
+		t.Fatalf("UploadPlateRing failed: %v", err)
+	}
+
+	fr := &render.Frame{
+		ActiveAct:          render.WorldChromeColossus,
+		PlateActive:        true,
+		PlateID:            "gpu_smoke_plate",
+		PlateCanonicalBeat: 1.0,
+		PlateRelightGain:   1.4,
+		PlateDimFactor:     1.0,
+		PlateOpacity:       1.0,
+		PlateKeyGain:       0.8,
+		PlateRimGain:       0.7,
+		PlateContrast:      1.15,
+		PlateKeyColor:      [3]float32{0.8, 0.4, 0.2},
+		PlateRimColor:      [3]float32{0.2, 0.7, 1.0},
+		PlateAccentColor:   [3]float32{0.9, 0.3, 0.2},
+	}
+	if _, err := r.Draw(fr); err != nil {
+		t.Fatalf("Draw with active Stage Plate failed: %v", err)
+	}
+	px, w, h, err := r.ReadbackRGBA()
+	if err != nil || w != 160 || h != 90 || len(px) != 160*90*4 {
+		t.Fatalf("ReadbackRGBA failed: w=%d h=%d len=%d err=%v", w, h, len(px), err)
+	}
+	// Verify non-black rendered hero pixels from stage_compositor.wgsl!
+	var sum uint64
+	for i := 0; i < len(px); i += 4 {
+		sum += uint64(px[i]) + uint64(px[i+1]) + uint64(px[i+2])
+	}
+	if sum == 0 {
+		t.Fatalf("expected non-black relit pixels from GPU stage_compositor pass")
+	}
+
+	// Verify Box Mode off-axis frustum + Procedural fallback pass works cleanly too!
+	fr.PlateActive = false
+	fr.OffAxisEnabled = true
+	fr.OffAxisProj = [16]float32{1.8, 0, 0, 0, 0, 1.8, 0, 0, 0.1, 0, -1.01, -1, 0, 0, -0.35, 0}
+	if _, err := r.Draw(fr); err != nil {
+		t.Fatalf("Procedural fallback Draw with OffAxisProj failed: %v", err)
 	}
 }

@@ -93,6 +93,31 @@ type Frame struct {
 	LookOverride string  // "", "ice_white", "warm_amber", "laser_red"
 	PoseOverride string  // "", "monolith", "kneel", "reach", "hover", "shatter"
 	Dissolve     float32 // 0..1 hero disintegration amount
+
+	// Phase 7-9 Stage 4K Plate Compositor & Box Mode off-axis projection fields
+	OffAxisEnabled     bool
+	OffAxisProj        [16]float32
+	PlateActive        bool
+	PlateID            string
+	PlateRGBPath       string
+	PlateGBuffPath     string
+	PlateCanonicalBeat float32
+	PlateRelightGain   float32
+	PlateDimFactor     float32
+	PlateOpacity       float32
+	PlateBackdropMode  float32 // 0=Void, 1=High-Key, 2=Mist
+	PlateExposureEV    float32
+	PlateContrast      float32
+	PlateLaserSweep    float32
+	PlateLaserGain     float32
+	PlateHaze          float32
+	PlateFlash         float32
+	PlateKeyGain       float32
+	PlateRimGain       float32
+	PlateGrain         float32
+	PlateKeyColor      [3]float32
+	PlateRimColor      [3]float32
+	PlateAccentColor   [3]float32
 }
 
 // Stats reports per-frame GPU/CPU timings and dynamic governor state.
@@ -112,12 +137,20 @@ type Stats struct {
 
 // InputEvents captures window/keyboard events polled during the frame.
 type InputEvents struct {
-	Quit           bool
-	ToggleFullscr  bool
-	ToggleHUD      bool
-	NextArtwork    bool
-	PrevArtwork    bool
-	TogglePause    bool
+	Quit             bool
+	ToggleFullscr    bool
+	ToggleHUD        bool
+	NextArtwork      bool
+	PrevArtwork      bool
+	TogglePause      bool
+	LoveWorld        bool // L: Love this world
+	WrongVibe        bool // W: Wrong vibe
+	SkipScene        bool // K: Skip scene
+	ToggleBlackout   bool // B: Manual Blackout
+	ToggleStrobeKill bool // X: Safety Strobe Kill
+	PinAlbum         bool // A: Pin current album to Vault
+	ToggleBoxMode    bool // M: Fourth-wall Box Mode off-axis toggle
+	ToggleCalibrate  bool // C: Latency click+flash calibration toggle
 }
 
 // Renderer is the common interface implemented by both the WebGPU renderer and legacy Ebiten renderer.

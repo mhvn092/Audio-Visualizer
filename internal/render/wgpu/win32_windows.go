@@ -62,7 +62,15 @@ const (
 	vkSpace            = 0x20
 	vkLeft             = 0x25
 	vkRight            = 0x27
+	vkA                = 0x41
+	vkB                = 0x42
+	vkC                = 0x43
+	vkK                = 0x4B
+	vkL                = 0x4C
+	vkM                = 0x4D
 	vkP                = 0x50
+	vkW                = 0x57
+	vkX                = 0x58
 	vkF3               = 0x72
 	vkF11              = 0x7A
 	idcArrow           = 32512
@@ -133,6 +141,22 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 				pendingInput.PrevArtwork = true
 			case vkP:
 				pendingInput.TogglePause = true
+			case vkL:
+				pendingInput.LoveWorld = true
+			case vkW:
+				pendingInput.WrongVibe = true
+			case vkK:
+				pendingInput.SkipScene = true
+			case vkB:
+				pendingInput.ToggleBlackout = true
+			case vkX:
+				pendingInput.ToggleStrobeKill = true
+			case vkA:
+				pendingInput.PinAlbum = true
+			case vkM:
+				pendingInput.ToggleBoxMode = true
+			case vkC:
+				pendingInput.ToggleCalibrate = true
 			}
 		}
 	}

@@ -286,3 +286,4 @@ func TestSafetyLimiterFlashCapAndCalibrationConfig(t *testing.T) {
 		t.Fatalf("expected residual < 10ms after calibration, got stage=%.2fms room=%.2fms", resStage, resRoom)
 	}
 }
+

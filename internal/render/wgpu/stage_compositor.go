@@ -114,6 +114,14 @@ func DirectorToRenderFrame(df director.DirectorFrame, feat clock.Features, dtSec
 		transProg = df.Transition.Progress
 	}
 
+	backdropMode := float32(0.0)
+	switch df.Look.ValueKey {
+	case artdir.ValueKeyHigh:
+		backdropMode = 1.0
+	case artdir.ValueKeyMist:
+		backdropMode = 2.0
+	}
+
 	return render.Frame{
 		Time:               float32(df.AudioTime.Seconds()),
 		DT:                 dtSec,
@@ -133,7 +141,73 @@ func DirectorToRenderFrame(df director.DirectorFrame, feat clock.Features, dtSec
 		LookOverride:       look,
 		PoseOverride:       pose,
 		Dissolve:           df.Hero.Dissolve,
+
+		PlateActive:        df.Plate.Active && !df.Plate.FallbackToProcedural,
+		PlateID:            df.Plate.PlateID,
+		PlateRGBPath:       df.Plate.RGBPath,
+		PlateGBuffPath:     df.Plate.GBuffPath,
+		PlateCanonicalBeat: df.Plate.CanonicalBeat,
+		PlateRelightGain:   df.Plate.RelightGain,
+		PlateDimFactor:     df.Plate.DimFactor,
+		PlateOpacity:       df.Plate.Opacity,
+		PlateBackdropMode:  backdropMode,
+		PlateExposureEV:    df.Lights.ExposureEV,
+		PlateContrast:      df.Look.Contrast,
+		PlateLaserSweep:    df.Lasers.Sweep,
+		PlateLaserGain:     df.Lasers.Gain,
+		PlateHaze:          df.FX.HazeDensity,
+		PlateFlash:         df.Strobe.Flash,
+		PlateKeyGain:       df.Lights.KeyGain,
+		PlateRimGain:       df.Lights.RimGain,
+		PlateGrain:         df.Look.Grain,
+		PlateKeyColor:      df.Lights.KeyColor,
+		PlateRimColor:      df.Lights.RimColor,
+		PlateAccentColor:   df.Lights.AccentColor,
 	}
+}
+
+// PackStageCompUniformsFromFrame fills StageCompUniformData from render.Frame with zero heap allocations.
+func PackStageCompUniformsFromFrame(dst *StageCompUniformData, f *render.Frame, aspect, blendAlpha float32) {
+	if dst == nil || f == nil {
+		return
+	}
+	dim := f.PlateDimFactor
+	if dim <= 0 {
+		dim = 1.0
+	}
+	relight := f.PlateRelightGain
+	if relight <= 0 {
+		relight = 1.0
+	}
+	contrast := f.PlateContrast
+	if contrast <= 0 {
+		contrast = 1.12
+	}
+	opacity := f.PlateOpacity
+	if opacity <= 0 {
+		opacity = 1.0
+	}
+
+	dst.BlendAlpha = blendAlpha
+	dst.BeatPos = f.PlateCanonicalBeat
+	dst.KickPulse = f.PlateKeyGain
+	dst.SnareFlash = f.PlateFlash
+	dst.BackdropMode = f.PlateBackdropMode
+	dst.RelightGain = relight
+	dst.DimFactor = dim
+	dst.ExposureEV = f.PlateExposureEV
+	dst.FOVRad = 0.78539816
+	dst.NearPlane = 1.0
+	dst.FarPlane = 14.0
+	dst.Aspect = aspect
+	dst.LaserSweep = f.PlateLaserSweep
+	dst.LaserGain = f.PlateLaserGain
+	dst.HazeDensity = f.PlateHaze
+	dst.Contrast = contrast
+	dst.KeyColor = [4]float32{f.PlateKeyColor[0], f.PlateKeyColor[1], f.PlateKeyColor[2], f.PlateKeyGain}
+	dst.RimColor = [4]float32{f.PlateRimColor[0], f.PlateRimColor[1], f.PlateRimColor[2], f.PlateRimGain}
+	dst.AccentColor = [4]float32{f.PlateAccentColor[0], f.PlateAccentColor[1], f.PlateAccentColor[2], f.PlateGrain}
+	dst.BGColor = [4]float32{f.PlateKeyColor[0], f.PlateKeyColor[1], f.PlateKeyColor[2], opacity}
 }
 
 func familyToProceduralAct(familyID string) render.WorldID {

@@ -124,3 +124,25 @@ func (p *PerformerState) ApplyOSC(cmd OSCCommand) {
 		p.ForceFamilyID = strings.TrimSpace(cmd.Str)
 	}
 }
+
+// Snapshot returns current performer overrides cleanly with zero heap allocations.
+func (p *PerformerState) Snapshot() (intensity float32, strobeKill, blackout bool) {
+	if p == nil {
+		return 1.0, false, false
+	}
+	p.mu.Lock()
+	intensity = p.IntensityFader
+	strobeKill = p.StrobeKill
+	blackout = p.ManualBlackout
+	p.mu.Unlock()
+	return intensity, strobeKill, blackout
+}
+
+// ToggleManualBlackout flips live blackout state.
+func (p *PerformerState) ToggleManualBlackout() bool {
+	p.mu.Lock()
+	p.ManualBlackout = !p.ManualBlackout
+	v := p.ManualBlackout
+	p.mu.Unlock()
+	return v
+}

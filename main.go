@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"visualizer/internal/render/hud"
 	wgpurender "visualizer/internal/render/wgpu"
 	"visualizer/internal/replay"
+	"visualizer/internal/show"
 )
 
 // audioSource is satisfied by both live WASAPI capture and file replay.
@@ -33,6 +35,7 @@ type Game struct {
 	renderer   render.Renderer
 	audioCap   audioSource
 	metaReader *ear.MetadataReader
+	showEng    *show.Engine
 	imgFetcher *gfx.ImageFetcher
 	texLib     *gfx.TextureLibrary
 	hud        *hud.MetricsHUD
@@ -157,7 +160,7 @@ func (g *Game) populateFrame(t, dt float32, meta ear.TrackMetadata, feat clock.F
 	}
 }
 
-func NewGame(r render.Renderer, replayPath string) (*Game, error) {
+func NewGame(r render.Renderer, replayPath string, showCfg *show.Config) (*Game, error) {
 	var src audioSource
 	if replayPath != "" {
 		wav, err := replay.ReadWAVFile(replayPath)
@@ -178,10 +181,21 @@ func NewGame(r render.Renderer, replayPath string) (*Game, error) {
 		return nil, fmt.Errorf("failed to load textures: %w", err)
 	}
 
+	var showEng *show.Engine
+	if showCfg != nil {
+		se, serr := show.NewEngine(*showCfg)
+		if serr != nil {
+			log.Printf("Warning: Colossus v2 Show Engine fallback (%v)", serr)
+		} else {
+			showEng = se
+		}
+	}
+
 	now := time.Now()
 	game := &Game{
 		renderer:        r,
 		audioCap:        src,
+		showEng:         showEng,
 		hud:             hud.NewMetricsHUD(),
 		startTime:       now,
 		lastStep:        now,
@@ -206,6 +220,9 @@ func NewGame(r render.Renderer, replayPath string) (*Game, error) {
 	}
 
 	metaReader := ear.NewMetadataReader(func(meta ear.TrackMetadata) {
+		if game.showEng != nil {
+			game.showEng.NotifyTrackMetadata(meta, "")
+		}
 		if meta.FullTrack != "" {
 			game.imgFetcher.FetchTrackArtwork(meta, func(imgPath string) {
 				game.pendingImgMu.Lock()
@@ -234,6 +251,9 @@ func (g *Game) updateWindowTitle() {
 	}
 	if g.hud.IsVisible() {
 		titleStr += " " + g.hud.FormatSummary(g.lastStats, clk, g.audioCap.GetLatencyMs())
+		if g.showEng != nil {
+			titleStr += " " + g.showEng.HUDStatus()
+		}
 	}
 	if time.Now().UnixNano() < g.reloadNoticeUntil.Load() {
 		titleStr += " [🔥 WGSL HOT-RELOADED]"
@@ -417,6 +437,14 @@ func (g *Game) Run() error {
 		artFeats := g.texLib.GetCurrentFeatures()
 
 		g.populateFrame(t, dt, meta, feat, clk, artFeats)
+		if g.showEng != nil && g.lockedWorld == nil {
+			sf := g.showEng.Step(clk, feat, in, dt)
+			sf.ArtFeatures = g.frame.ArtFeatures
+			sf.ShowHUD = g.frame.ShowHUD
+			sf.TestPattern = g.frame.TestPattern
+			sf.LatencyMs = g.audioCap.GetLatencyMs()
+			g.frame = sf
+		}
 
 		stats, err := g.renderer.Draw(&g.frame)
 		if err != nil {
@@ -436,10 +464,21 @@ func main() {
 	testPattern := flag.String("testpattern", "", "optional test pattern (e.g. 'ramp' for 0-5% gray ramp)")
 	qualityTier := flag.String("tier", "Auto", "quality tier: Auto, Low, Medium, High, Ultra")
 	vsync := flag.Bool("vsync", true, "enable vertical sync frame pacing")
-	worldFlag := flag.String("world", "colossus", "active world: colossus (default), monolith, organism, constellation, or auto")
+	worldFlag := flag.String("world", "auto", "active world: auto (v2 Show Engine, default), colossus, monolith, organism, or constellation")
 	worldFile := flag.String("world-file", "shows/worlds/chrome_colossus.yaml", "path to world YAML file for look-dev and presets")
 	lookDev := flag.Bool("lookdev", false, "enable live look-dev web control panel on 127.0.0.1:7777")
 	lookDevAddr := flag.String("lookdev-addr", "", "custom listen address for live look-dev panel (e.g. 127.0.0.1:7777)")
+	enableShow := flag.Bool("show", true, "enable full Phase 4-10 Art Director + Director + Vault Show Engine")
+	libraryDir := flag.String("library", "", "local music library root directory for matching GSMTC playback & pre-analysis")
+	spotifyTok := flag.String("spotify-token", os.Getenv("SPOTIFY_ACCESS_TOKEN"), "optional Spotify OAuth bearer token for live queue lookahead")
+	sidecarURL := flag.String("sidecar", "http://127.0.0.1:8765", "Python ML sidecar URL")
+	autoSidecar := flag.Bool("auto-sidecar", false, "automatically start sidecars/ml/server.py if cached CUDA venv is available")
+	ddpAddr := flag.String("ddp", "", "optional WLED DDP target host:port (e.g. 192.168.1.50:4048)")
+	oscAddr := flag.String("osc", ":9001", "UDP OSC performer control listen address (empty to disable)")
+	stageLink := flag.String("stagelink", "", "optional Phase 10 live UE5 StageLink UDP target (e.g. 127.0.0.1:9750)")
+	boxMode := flag.Bool("box-mode", false, "start in Phase 9 Fourth-Wall Box Mode off-axis projection")
+	calibrate := flag.Bool("calibrate", false, "enable Phase 6 synchronized click+flash latency calibration pulses")
+	allowCloud := flag.Bool("cloud", false, "allow optional online cover / MusicBrainz / Claude Vision lookups")
 	flag.Parse()
 
 	var r render.Renderer
@@ -476,9 +515,29 @@ func main() {
 		log.Printf("Look-dev control panel listening at http://%s (saving to %s)", wr.LookDevAddr(), *worldFile)
 	}
 
-	game, err := NewGame(r, *replayPath)
+	var showCfg *show.Config
+	if *enableShow {
+		sc := show.DefaultConfig()
+		sc.LibraryDir = *libraryDir
+		sc.SpotifyToken = *spotifyTok
+		sc.SidecarURL = *sidecarURL
+		sc.AutoSidecar = *autoSidecar
+		sc.ReplayWAV = *replayPath
+		sc.DDPAddr = *ddpAddr
+		sc.OSCAddr = *oscAddr
+		sc.StageLink = *stageLink
+		sc.BoxMode = *boxMode
+		sc.Calibrate = *calibrate
+		sc.AllowCloud = *allowCloud
+		showCfg = &sc
+	}
+
+	game, err := NewGame(r, *replayPath, showCfg)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if game.showEng != nil {
+		defer game.showEng.Close()
 	}
 	switch *worldFlag {
 	case "colossus", "chrome_colossus":

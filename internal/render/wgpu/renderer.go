@@ -174,6 +174,11 @@ type WGPURenderer struct {
 	colossusPostPipe         *wgpu.RenderPipeline
 	colossusPostBG           *wgpu.BindGroup
 
+	// Phase 7 Stage 4K Relightable Plate Compositor pass
+	stagePlate    *stagePlateGPU
+	lastPlateBG   *wgpu.BindGroup
+	lastUsedPlate bool
+
 	// Async artwork upload queue
 	artMu      sync.Mutex
 	pendingArt image.Image
@@ -686,6 +691,9 @@ func (r *WGPURenderer) initPipelines() error {
 	if err != nil {
 		return err
 	}
+	if err := r.initStagePlatePass(); err != nil {
+		return err
+	}
 	return r.initColossusPipelines()
 }
 
@@ -1035,26 +1043,18 @@ func (r *WGPURenderer) Draw(f *render.Frame) (render.Stats, error) {
 
 	// Build FrameGraph (sdf/colossus -> composite -> bloom -> finish -> swapchain)
 	r.fg.Reset()
-	r.fg.SetResource("noise_3d", r.noiseView)
-	r.fg.SetResource("art_2d", r.artView)
-	r.fg.SetResource("history_prev", r.historyView[prevHist])
-	r.fg.SetResource("world_lut_3d", r.lutViews[world])
-	r.fg.SetResource("blue_noise_2d", r.blueView)
-
-	if world == render.WorldChromeColossus {
-		r.addColossusPasses()
-	} else {
-		sdfPipe := r.sdfPipe.Load()
+	if plateBG, ok := r.prepareStagePlateForFrame(f); ok {
+		r.lastPlateBG = plateBG
+		r.lastUsedPlate = true
 		r.fg.AddPass(PassNode{
-			Name:    "sdf",
-			Inputs:  []string{"noise_3d", "art_2d"},
-			Outputs: []string{"sdf_half"},
+			Name:    "stage_plate",
+			Outputs: []string{"swapchain"},
 			Record: func(enc *wgpu.CommandEncoder) error {
 				rp, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
-					Label: "SDFHalfResPass",
+					Label: "StagePlateCompPass",
 					ColorAttachments: []wgpu.RenderPassColorAttachment{
 						{
-							View:    r.sdfView,
+							View:    swapView,
 							LoadOp:  gputypes.LoadOpClear,
 							StoreOp: gputypes.StoreOpStore,
 						},
@@ -1063,80 +1063,118 @@ func (r *WGPURenderer) Draw(f *render.Frame) (render.Stats, error) {
 				if err != nil {
 					return err
 				}
-				rp.SetPipeline(sdfPipe)
-				rp.SetBindGroup(0, r.sdfBG, nil)
+				rp.SetPipeline(r.stagePlate.pipeSwap)
+				rp.SetBindGroup(0, plateBG, nil)
+				rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
+				return rp.End()
+			},
+		})
+	} else {
+		r.lastUsedPlate = false
+		r.lastPlateBG = nil
+		r.fg.SetResource("noise_3d", r.noiseView)
+		r.fg.SetResource("art_2d", r.artView)
+		r.fg.SetResource("history_prev", r.historyView[prevHist])
+		r.fg.SetResource("world_lut_3d", r.lutViews[world])
+		r.fg.SetResource("blue_noise_2d", r.blueView)
+
+		if world == render.WorldChromeColossus {
+			r.addColossusPasses()
+		} else {
+			sdfPipe := r.sdfPipe.Load()
+			r.fg.AddPass(PassNode{
+				Name:    "sdf",
+				Inputs:  []string{"noise_3d", "art_2d"},
+				Outputs: []string{"sdf_half"},
+				Record: func(enc *wgpu.CommandEncoder) error {
+					rp, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
+						Label: "SDFHalfResPass",
+						ColorAttachments: []wgpu.RenderPassColorAttachment{
+							{
+								View:    r.sdfView,
+								LoadOp:  gputypes.LoadOpClear,
+								StoreOp: gputypes.StoreOpStore,
+							},
+						},
+					})
+					if err != nil {
+						return err
+					}
+					rp.SetPipeline(sdfPipe)
+					rp.SetBindGroup(0, r.sdfBG, nil)
+					rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
+					if err := rp.End(); err != nil {
+						return err
+					}
+					transitionGeneralToSampled(enc, r.sdfTex)
+					return nil
+				},
+			})
+		}
+
+		r.fg.AddPass(PassNode{
+			Name:    "composite",
+			Inputs:  []string{"sdf_half", "history_prev"},
+			Outputs: []string{"history_curr"},
+			Record: func(enc *wgpu.CommandEncoder) error {
+				rp, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
+					Label: "CompositeTAAUPass",
+					ColorAttachments: []wgpu.RenderPassColorAttachment{
+						{
+							View:    r.historyView[currHist],
+							LoadOp:  gputypes.LoadOpClear,
+							StoreOp: gputypes.StoreOpStore,
+						},
+					},
+				})
+				if err != nil {
+					return err
+				}
+				rp.SetPipeline(r.compPipe)
+				rp.SetBindGroup(0, r.compBG[prevHist], nil)
 				rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
 				if err := rp.End(); err != nil {
 					return err
 				}
-				transitionGeneralToSampled(enc, r.sdfTex)
+				transitionGeneralToSampled(enc, r.historyTex[currHist])
 				return nil
 			},
 		})
+
+		r.fg.AddPass(PassNode{
+			Name:    "bloom",
+			Inputs:  []string{"history_curr"},
+			Outputs: []string{"bloom_mip_0"},
+			Record: func(enc *wgpu.CommandEncoder) error {
+				return r.bloom.record(enc, currHist)
+			},
+		})
+
+		r.fg.AddPass(PassNode{
+			Name:    "finish",
+			Inputs:  []string{"history_curr", "bloom_mip_0", "world_lut_3d", "blue_noise_2d"},
+			Outputs: []string{"swapchain"},
+			Record: func(enc *wgpu.CommandEncoder) error {
+				rp, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
+					Label: "FinishPass",
+					ColorAttachments: []wgpu.RenderPassColorAttachment{
+						{
+							View:    swapView,
+							LoadOp:  gputypes.LoadOpClear,
+							StoreOp: gputypes.StoreOpStore,
+						},
+					},
+				})
+				if err != nil {
+					return err
+				}
+				rp.SetPipeline(r.finishPipe)
+				rp.SetBindGroup(0, r.finishBG[currHist][world], nil)
+				rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
+				return rp.End()
+			},
+		})
 	}
-
-	r.fg.AddPass(PassNode{
-		Name:    "composite",
-		Inputs:  []string{"sdf_half", "history_prev"},
-		Outputs: []string{"history_curr"},
-		Record: func(enc *wgpu.CommandEncoder) error {
-			rp, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
-				Label: "CompositeTAAUPass",
-				ColorAttachments: []wgpu.RenderPassColorAttachment{
-					{
-						View:    r.historyView[currHist],
-						LoadOp:  gputypes.LoadOpClear,
-						StoreOp: gputypes.StoreOpStore,
-					},
-				},
-			})
-			if err != nil {
-				return err
-			}
-			rp.SetPipeline(r.compPipe)
-			rp.SetBindGroup(0, r.compBG[prevHist], nil)
-			rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
-			if err := rp.End(); err != nil {
-				return err
-			}
-			transitionGeneralToSampled(enc, r.historyTex[currHist])
-			return nil
-		},
-	})
-
-	r.fg.AddPass(PassNode{
-		Name:    "bloom",
-		Inputs:  []string{"history_curr"},
-		Outputs: []string{"bloom_mip_0"},
-		Record: func(enc *wgpu.CommandEncoder) error {
-			return r.bloom.record(enc, currHist)
-		},
-	})
-
-	r.fg.AddPass(PassNode{
-		Name:    "finish",
-		Inputs:  []string{"history_curr", "bloom_mip_0", "world_lut_3d", "blue_noise_2d"},
-		Outputs: []string{"swapchain"},
-		Record: func(enc *wgpu.CommandEncoder) error {
-			rp, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
-				Label: "FinishPass",
-				ColorAttachments: []wgpu.RenderPassColorAttachment{
-					{
-						View:    swapView,
-						LoadOp:  gputypes.LoadOpClear,
-						StoreOp: gputypes.StoreOpStore,
-					},
-				},
-			})
-			if err != nil {
-				return err
-			}
-			rp.SetPipeline(r.finishPipe)
-			rp.SetBindGroup(0, r.finishBG[currHist][world], nil)
-			rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
-			return rp.End()
-		},
-	})
 
 	if err := r.fg.Validate(); err != nil {
 		if !r.cfg.Headless {
@@ -1256,8 +1294,13 @@ func (r *WGPURenderer) ReadbackRGBA() ([]byte, int, int, error) {
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	rp.SetPipeline(r.finishPipeRGBA)
-	rp.SetBindGroup(0, r.finishBG[r.historyIdx][r.activeWorld], nil)
+	if r.lastUsedPlate && r.lastPlateBG != nil && r.stagePlate != nil {
+		rp.SetPipeline(r.stagePlate.pipeRGBA)
+		rp.SetBindGroup(0, r.lastPlateBG, nil)
+	} else {
+		rp.SetPipeline(r.finishPipeRGBA)
+		rp.SetBindGroup(0, r.finishBG[r.historyIdx][r.activeWorld], nil)
+	}
 	rp.Draw(gputypes.DrawArgs{VertexCount: 3, InstanceCount: 1})
 	_ = rp.End()
 
@@ -1369,6 +1412,10 @@ func (r *WGPURenderer) Close() {
 		}
 	}
 	r.releaseColossusResources()
+	if r.stagePlate != nil {
+		r.stagePlate.release()
+		r.stagePlate = nil
+	}
 	if r.sdfUBO != nil {
 		r.sdfUBO.Release()
 		r.sdfUBO = nil
