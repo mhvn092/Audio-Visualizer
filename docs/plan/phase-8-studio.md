@@ -129,4 +129,22 @@ playlists list, ETA to L3 for the album, disk use, pin/unpin, and "regenerate th
 
 ## Results
 
-(Fill in.)
+## Results
+
+Implemented Phase 8 Vault, Studio lookahead/lease/Screensaver scheduler, Quality Gate, UE 5.8.4 Lego/MRQ tooling, and ComfyUI workflow definitions on branch `phase-8-studio`:
+
+- **Content-Addressed Vault (`internal/vault/vault.go`, `vault_test.go`)**:
+  - SHA-256 content-addressed store under `assets/vault/` backed by pure-Go SQLite (`modernc.org/sqlite`), storing `meta.json` (`generator`, `model`, `licence`, `inputs`, `quality_score`, `size_bytes`, `pinned`), album pinning, `CanonicalHeroEntry` lookup, and size-capped LRU eviction protecting pinned entries.
+- **Studio Scheduler, GPU Leases & Quality Gate (`internal/studio/gpu_lease.go`, `planner.go`, `quality_gate.go`, `studio_test.go`)**:
+  - `GPULeaseManager`: thermal-aware grant/revocation logging with instantaneous `<1 frame` cancellation when entering live critical sections (`LeaseNone`).
+  - `Planner`: priority queue across `cpu`, `ml`, `comfy`, `unreal`, `encode`, `cloud` pools planning readiness levels `L0..L4` nearest-first, reusing cached repeat plays, matching cold starts to the Canonical Hero Bank, running AFK `Screensaver` warmups with instant preemption, and exposing `StudioUIStatus` for Control Window UI.
+  - `EvaluateQualityGate`: enforces low/high/mist value key distributions, gray-veil rejection, palette contrast, plate flash safety (`<= 3 flashes/s`), and G-buffer depth/normal sanity.
+- **UE 5.8.4 & ComfyUI Integration (`studio_ue/`, `sidecars/comfy/`)**:
+  - `studio_ue/assemble_and_render.py`, `canonical_hero_bank.json`, `README.md`: headless UE 5.8.4 3-Layer Lego assembly script & 12-family canonical Hero-in-the-Void registry targeting the Spike A G-Buffer contract.
+  - `sidecars/comfy/workflows.json`: parameterized workflow specs for `sky_360_hdri`, `cover_diorama_depth`, `cover_outpaint_16x9`, `hero_trellis2_lift`, `pbr_texture_tile`, and `concept_frame`.
+- **Verification**:
+  - `go test -count=1 -v ./internal/vault/... ./internal/studio/...` -> PASS (`TestVaultPutGetPinAndLRUEviction`, `TestStudioPlanner10TrackAlbumVaultReuseAndCanonicalBank`, `TestGPULeasePreemptionUnderOneFrameAndScreensaver` `< 16 ms` preemption, `TestQualityGateDetectsGrayVeilAndFlashSafety`).
+
+### Acceptance status notes
+- SQLite Vault + LRU eviction, 10-track lookahead L0–L4 budget allocation, Canonical Hero Bank reuse, `<1 frame` GPU lease preemption, and craft/safety quality gate checks passed.
+- Multi-hour live 10-track album end-to-end render benchmark & thermal endurance run on physical UE5/ComfyUI sidecar remain unchecked until end-to-end production run.

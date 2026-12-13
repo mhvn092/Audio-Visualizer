@@ -1,0 +1,14 @@
+[
+  {"hero_id": "canon_chrome_colossus", "family_id": "chrome_cathedral", "archetype": "chrome_colossus", "mood_tags": ["melodic techno", "dark", "monumental"], "canonical_bpm": 120, "bars": 16},
+  {"hero_id": "canon_abyssal_jelly", "family_id": "abyssal_bioluminescence", "archetype": "colossal_jellyfish", "mood_tags": ["deep house", "ambient", "fluid"], "canonical_bpm": 120, "bars": 16},
+  {"hero_id": "canon_brutal_pendulum", "family_id": "brutal_sun", "archetype": "brass_pendulum_tower", "mood_tags": ["afro house", "minimal", "high-key"], "canonical_bpm": 120, "bars": 16},
+  {"hero_id": "canon_glass_orchid", "family_id": "glass_botanica", "archetype": "blown_glass_orchid", "mood_tags": ["organic house", "chill", "daylight"], "canonical_bpm": 120, "bars": 16},
+  {"hero_id": "canon_rain_guardian", "family_id": "rain_city_brutalism", "archetype": "hooded_cyber_courier", "mood_tags": ["dnb", "hip-hop", "neon"], "canonical_bpm": 120, "bars": 8},
+  {"hero_id": "canon_ink_dancer", "family_id": "ink_and_smoke", "archetype": "suspended_ink_dancer", "mood_tags": ["neoclassical", "ambient", "mist"], "canonical_bpm": 120, "bars": 16},
+  {"hero_id": "canon_orbital_titan", "family_id": "cosmic_architecture", "archetype": "celestial_astrolabe_titan", "mood_tags": ["trance", "progressive", "epic"], "canonical_bpm": 120, "bars": 16},
+  {"hero_id": "canon_foundry_golem", "family_id": "foundry", "archetype": "molten_iron_golem", "mood_tags": ["hard techno", "industrial", "metal"], "canonical_bpm": 120, "bars": 8},
+  {"hero_id": "canon_arctic_stag", "family_id": "arctic_silence", "archetype": "frost_stag_silhouette", "mood_tags": ["ambient", "minimal", "cold"], "canonical_bpm": 120, "bars": 16},
+  {"hero_id": "canon_gloss_dancer", "family_id": "liquid_gloss", "archetype": "hyper_glossy_metaball_dancer", "mood_tags": ["pop", "hyperpop", "bright"], "canonical_bpm": 120, "bars": 8},
+  {"hero_id": "canon_tape_projector", "family_id": "analog_memory", "archetype": "spinning_reel_projector", "mood_tags": ["lo-fi", "indie", "warm"], "canonical_bpm": 120, "bars": 16},
+  {"hero_id": "canon_obsidian_totem", "family_id": "ritual_geometry", "archetype": "rotating_obsidian_totem", "mood_tags": ["afro house", "tribal", "psytrance"], "canonical_bpm": 120, "bars": 16}
+]

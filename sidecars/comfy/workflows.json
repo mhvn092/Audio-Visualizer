@@ -1,0 +1,35 @@
+{
+  "version": "phase-8-comfy-v1",
+  "workflows": {
+    "sky_360_hdri": {
+      "description": "Prompt/palette -> seamless 2:1 equirectangular sky texture + exposure bracket EXR",
+      "outputs": ["sky_360.exr"],
+      "est_vram_gb": 5.8
+    },
+    "cover_diorama_depth": {
+      "description": "Depth Anything V2 / MiDaS monocular depth + foreground mask -> layered parallax glTF",
+      "outputs": ["diorama.glb"],
+      "est_vram_gb": 1.6
+    },
+    "cover_outpaint_16x9": {
+      "description": "Cover-native seamless 16:9 / 360 outpainting honoring OKLab palette neutrals",
+      "outputs": ["extended_cover.png"],
+      "est_vram_gb": 4.9
+    },
+    "hero_trellis2_lift": {
+      "description": "Cover subject image-to-3D glTF lift gated to CoverProfile with clear isolated subject & HasText=false",
+      "outputs": ["hero_cover.glb"],
+      "est_vram_gb": 6.4
+    },
+    "pbr_texture_tile": {
+      "description": "Tiling Albedo/Roughness/Normal PBR texture generation from material vocabulary",
+      "outputs": ["albedo.png", "normal.png", "roughness.png"],
+      "est_vram_gb": 4.2
+    },
+    "concept_frame": {
+      "description": "4-step turbo/schnell concept still from ShowScript concept text for Quality Gate check",
+      "outputs": ["concept.png"],
+      "est_vram_gb": 4.5
+    }
+  }
+}
