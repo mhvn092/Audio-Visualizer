@@ -79,27 +79,40 @@ func (fg *FrameGraph) Validate() error {
 func (fg *FrameGraph) Execute(device *wgpu.Device, queue *wgpu.Queue, sampleGPU bool) (float32, error) {
 	if sampleGPU {
 		var totalMs float32
+		suppressed := false
 		for i, p := range fg.passes {
 			isLast := i == len(fg.passes)-1
-			queue.SetSwapchainSuppressed(!isLast)
+			wantSuppress := !isLast
+			if wantSuppress != suppressed {
+				queue.SetSwapchainSuppressed(wantSuppress)
+				suppressed = wantSuppress
+			}
 
 			t0 := qpcNow()
 			enc, err := device.CreateCommandEncoder(&wgpu.CommandEncoderDescriptor{Label: p.Name})
 			if err != nil {
-				queue.SetSwapchainSuppressed(false)
+				if suppressed {
+					queue.SetSwapchainSuppressed(false)
+				}
 				return 0, err
 			}
 			if err := p.Record(enc); err != nil {
-				queue.SetSwapchainSuppressed(false)
+				if suppressed {
+					queue.SetSwapchainSuppressed(false)
+				}
 				return 0, err
 			}
 			cb, err := enc.Finish()
 			if err != nil {
-				queue.SetSwapchainSuppressed(false)
+				if suppressed {
+					queue.SetSwapchainSuppressed(false)
+				}
 				return 0, err
 			}
 			if _, err := queue.Submit(cb); err != nil {
-				queue.SetSwapchainSuppressed(false)
+				if suppressed {
+					queue.SetSwapchainSuppressed(false)
+				}
 				return 0, err
 			}
 			_ = device.WaitIdle()
@@ -107,7 +120,9 @@ func (fg *FrameGraph) Execute(device *wgpu.Device, queue *wgpu.Queue, sampleGPU 
 			fg.gpuTimings[p.Name] = ms
 			totalMs += ms
 		}
-		queue.SetSwapchainSuppressed(false)
+		if suppressed {
+			queue.SetSwapchainSuppressed(false)
+		}
 		return totalMs, nil
 	}
 
