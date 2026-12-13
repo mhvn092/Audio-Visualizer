@@ -27,4 +27,18 @@ Each experiment: a switch, a fallback, a measured cost, and an A/B against the n
 
 ## Results
 
-(Fill in.)
+## Results
+
+Implemented Phase 10 switch-gated Frontier modules (`internal/frontier/`) on branch `phase-10-frontier`:
+
+- **Feature Switches & Non-ML Baselines (`internal/frontier/switches.go`)**:
+  - `DefaultSwitches()` sets every experimental flag (`EnableStageLinkUE5`, `EnableRealtimeRestyle`, `EnableLiveStems`, `EnableCausalMLBeat`, `EnableGaussianSplats`, `EnableLearnedTaste`, `EnableAutoNewFamilies`, `EnableMusicVideoMode`) cleanly off by default so baseline Go WebGPU Stage / Rule Composer / Phase 0 clock never suffer overhead or GPU starvation.
+- **StageLink UE5 Live Bridge (`internal/frontier/stagelink.go`)**:
+  - Non-blocking `StageLinkSender` transmitting `DirectorFrame` snapshots over localhost UDP with a `500 us` write deadline (drops rather than stalling live render thread when `ColossusStage.exe` isn't attached).
+- **Learned Taste, Auto Family Discovery & 4K Video Export (`internal/frontier/experiments.go`, `frontier_test.go`)**:
+  - `TrainLearnedTaste`: bounded feedback preference boosts (`+0.12/-0.18/-0.07`, clamped `[-0.35, +0.35]`) with instant `0` fallback when disabled.
+  - `DiscoverNewFamilies`: clusters low-fit (`< 0.55`) outliers into schema-validated candidate `artdir.StyleFamily` proposals (`ValidateStyleFamily` verified).
+  - `ExportMusicVideo4KArgs`: reproducible 10-bit `hevc_nvenc` `p010le` 4K muxing pipeline combining L4 plates and master audio.
+- **Verification**:
+  - `go test -count=1 -v ./internal/frontier/...` -> PASS (`TestStageLinkSwitchFallbackAndLiveUDP`, `TestLearnedTasteAndNewFamilyDiscovery`).
+  - Full repository build & test suite (`go test -count=1 ./... && go build ./...`) -> PASS across all tested packages.
