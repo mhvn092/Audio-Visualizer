@@ -1,0 +1,55 @@
+id: arctic_silence
+name: Arctic Silence
+value_key: high
+void_mode_default: false
+layer1_shells: [glacier_crevasse, frozen_lagoon_horizon, ice_cathedral_vault]
+sky_presets: [polar_twilight_aurora, whiteout_snow_overcast, pale_arctic_dawn]
+palette:
+  neutrals: [glacial white, frost blue-gray, deep crevasse slate]
+  neutral_hexes: ["#EEF5FA", "#B8CDD9", "#243642"]
+  accent_from_cover: true
+  accent_hue_range_deg: [145, 230]
+  default_accent: "#55F2B8"
+environments: [ice_cavern, frozen_lake_shelf, polar_plateau, crystalline_glacier]
+heroes: [crystalline_ice_monolith, frost_stag_silhouette, aurora_curtain_spire, snowbound_observatory]
+materials: [glacial_blue_ice_sss, packed_powder_snow, frost_chrome, frosted_glass]
+lights:
+  key: cold_low_arctic_sun
+  rim: aurora_ribbon_glow
+  practicals: crevasse_subsurface_blue
+  beams: ice_crystal_halo_shafts
+atmosphere:
+  haze: spindrift_mist
+  particles: slow_snow_flakes
+fx: [aurora_borealis_curtain, ice_prism_halo, frost_crystallize, snow_flurries]
+camera:
+  lenses_mm: [24, 50, 105]
+  moves: [glacial_float, slow_pull_back, locked_landscape]
+  cut_rate: low
+  handheld: 0.0
+grade:
+  exposure_ev: 0.3
+  contrast: 1.08
+  bloom_threshold: 0.88
+  grain: 0.04
+  lut: polar_crisp_aurora
+motion: suspended_crystalline
+transitions: [whiteout_dissolve, frost_fade, clean_cut_on_phrase]
+reaction:
+  kick: glacier_subsurface_pulse
+  snare: ice_prism_glint
+  hat: diamond_dust_sparkle
+  vocal: aurora_curtain_ripple
+  bass: spindrift_mist_weight
+visual_keywords: [ice, snow, arctic, winter, cold, glacier, white, mountain, frozen, aurora, frost, north]
+music_fit:
+  valence: [0.15, 0.65]
+  arousal: [0.05, 0.55]
+  organic: [0.45, 0.9]
+  darkness: [0.0, 0.45]
+  genres:
+    ambient: 0.95
+    minimal: 0.8
+    melancholic electronic: 0.95
+    post-rock: 0.85
+    idm: 0.75

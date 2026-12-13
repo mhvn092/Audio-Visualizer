@@ -1,0 +1,55 @@
+id: cosmic_architecture
+name: Cosmic Architecture
+value_key: low
+void_mode_default: true
+layer1_shells: [dyson_ring_void, orbital_monolith_deck, wormhole_observation_hall]
+sky_presets: [deep_nebula_aurora, binary_eclipse_sky, event_horizon_gold]
+palette:
+  neutrals: [deep vacuum black, titanium hull, starlight slate]
+  neutral_hexes: ["#030408", "#121826", "#6D7B94"]
+  accent_from_cover: true
+  accent_hue_range_deg: [190, 320]
+  default_accent: "#5A8DFF"
+environments: [orbital_ring_span, dyson_spire, cosmic_observatory, black_hole_accretion_void]
+heroes: [celestial_astrolabe_titan, orbital_ring_avatar, levitating_polyhedron, starlight_sentinel]
+materials: [black_anodized_titanium, gold_foil_mylar, accretion_plasma, crystal_lens]
+lights:
+  key: distant_star_hard_key
+  rim: nebula_atmospheric_rim
+  practicals: beacon_navigation_nodes
+  beams: orbital_searchlights
+atmosphere:
+  haze: cosmic_dust_veil
+  particles: starfield_drift
+fx: [gravitational_lens_halo, accretion_arcs, laser_constellation, aurora_ribbon]
+camera:
+  lenses_mm: [18, 24, 50]
+  moves: [colossal_crane, slow_orbital_arc, hyper_dolly]
+  cut_rate: medium
+  handheld: 0.0
+grade:
+  exposure_ev: -0.2
+  contrast: 1.25
+  bloom_threshold: 0.82
+  grain: 0.06
+  lut: deep_space_anamorphic
+motion: majestic_scale
+transitions: [eclipse_blackout, warp_flash_cut, scale_smash_cut]
+reaction:
+  kick: beacon_pulse
+  snare: plasma_arc_flash
+  hat: starlight_laser_twinkle
+  vocal: astrolabe_ring_spin
+  bass: gravitational_warp_haze
+visual_keywords: [space, cosmos, planet, star, nebula, galaxy, ring, eclipse, void, horizon, universe, orbit]
+music_fit:
+  valence: [0.3, 0.85]
+  arousal: [0.45, 0.95]
+  organic: [0.05, 0.5]
+  darkness: [0.55, 0.95]
+  genres:
+    trance: 0.95
+    progressive house: 0.9
+    psytrance: 0.75
+    soundtrack: 0.85
+    epic electronic: 0.95

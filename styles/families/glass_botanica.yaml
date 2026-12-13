@@ -1,0 +1,55 @@
+id: glass_botanica
+name: Glass Botanica
+value_key: high
+void_mode_default: false
+layer1_shells: [conservatory_vault, misted_greenhouse, sunlit_water_pavilion]
+sky_presets: [morning_overcast_softbox, spring_greenhouse_diffused, alabaster_daylight]
+palette:
+  neutrals: [warm alabaster, frosted mist, sage stone]
+  neutral_hexes: ["#F4F6F1", "#DCE3D9", "#3B4A41"]
+  accent_from_cover: true
+  accent_hue_range_deg: [75, 175]
+  default_accent: "#28C780"
+environments: [glass_conservatory, botanical_terrace, dew_pavilion, floating_flora_atrium]
+heroes: [blown_glass_orchid, kinetic_fern_spire, crystal_moss_figure, prism_terrarium]
+materials: [refractive_crown_glass, frosted_quartz, fresh_leaf_sss, dew_water]
+lights:
+  key: diffused_skylight
+  rim: crisp_caustic_bounce
+  practicals: dewdrop_micro_points
+  beams: soft_sunbeams
+atmosphere:
+  haze: morning_conservatory_mist
+  particles: drifting_pollen
+fx: [spectral_caustics, condensation_bloom, petal_shed, glass_chime_refraction]
+camera:
+  lenses_mm: [50, 85, 100]
+  moves: [macro_glide, slow_reveal, shallow_rack_focus]
+  cut_rate: low
+  handheld: 0.01
+grade:
+  exposure_ev: 0.25
+  contrast: 1.04
+  bloom_threshold: 0.9
+  grain: 0.03
+  lut: clean_daylight_botanical
+motion: gentle_breathing
+transitions: [focus_dissolve, daylight_fade, prism_cut]
+reaction:
+  kick: dew_pulse
+  snare: refraction_spark
+  hat: pollen_shimmer
+  vocal: petal_bloom_open
+  bass: mist_drift
+visual_keywords: [plant, flower, leaf, green, glass, crystal, garden, forest, spring, light, nature, bloom]
+music_fit:
+  valence: [0.55, 0.95]
+  arousal: [0.15, 0.65]
+  organic: [0.7, 1.0]
+  darkness: [0.0, 0.35]
+  genres:
+    organic house: 0.95
+    ambient: 0.75
+    chill: 0.9
+    acoustic electronic: 0.9
+    indie: 0.65

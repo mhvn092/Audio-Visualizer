@@ -94,4 +94,23 @@ and schedules L3/L4 Hero-in-the-Void + 3-Layer Lego Relightable G-Buffer Plates 
 
 ## Results
 
-(Fill in.)
+Implemented Phase 5 Art Director library, World DNA generator, Show Bible & Show Script composers, feedback store, contact-sheet renderer, and CLI tools on branch `phase-5-art-director`:
+
+- **Style Family Library (`styles/families/*.yaml` & `internal/artdir/styles.go`)**:
+  - Added all 13 starter families (`chrome_cathedral`, `abyssal_bioluminescence`, `brutal_sun`, `glass_botanica`, `rain_city_brutalism`, `ink_and_smoke`, `cosmic_architecture`, `foundry`, `arctic_silence`, `liquid_gloss`, `analog_memory`, `ritual_geometry`, `cover_native`) mapped onto the **3-Layer Lego Stage** (`value_key`, `void_mode_default`, `layer1_shells`, `sky_presets`, `heroes`, `materials`, `lights`, `atmosphere`, `fx`, `camera`, `grade`, `reaction`, `music_fit`, `visual_keywords`).
+  - Verified schema completeness and craft bounds (5 cm handheld limit, hue corridors, valid hex palettes, non-empty vocabularies) via `cmd/styles check` and `TestLoadAndValidateAllStarterFamilies`.
+- **World DNA Generator (`internal/artdir/dna.go`)**:
+  - Deterministic seeded generation (`DNAHash`) producing 3 variants per track (`main`, `intimate`, `escalated` VoidMode), OKLab cover accent projection + contrast enforcement against background value keys (`low`, `high`, `mist`, `from_cover`), and **cover subject promotion** (`HeroSpec{Source: "cover_subject"}` with family archetype fallback).
+- **Mood → Style Scorer, Show Bible, Show Script & Writers (`internal/artdir/scorer.go`, `bible.go`, `script.go`, `writer.go`, `feedback.go`, `thumbnail.go`)**:
+  - Mood + genre + cover + user-feedback scoring with strict anti-repetition penalty (zero consecutive unrelated repeats across playlists; 20-track history decay).
+  - `BuildShowBible` / `ReplanShowBible` supporting album coherence (1–3 primary families, recurring hero/motif, prepared-track stability across queue changes) and arc templates (`ascent`, `descent_and_rebirth`, `journey`, `steady_state`).
+  - `BuildShowScript` / `ValidateShowScript` with phrase-quantized shots, Drop Beat-1 hard cuts, pre-drop half-bar blackout/breath, intensity-capped reaction budgets (`0..5`), safety flash limiter (`<= 3 flashes/s`), 1–4 `PlateRequest` items (`exact_range` vs `canonical_beat_warped`), and `ModularRules` for streamed first plays.
+  - Deterministic offline rule composer (`RuleWriter` default in `ArtDirector.ComposeTrack`) + optional closed-vocabulary Claude Vision JSON-patch integration (`ANTHROPIC_API_KEY`, 30 s timeout, invalid/out-of-vocabulary patches safely discarded) + persistent `FeedbackStore` (`love_this_world`, `wrong_vibe`, `skip_scene`).
+- **CLI Tools & Verification**:
+  - `cmd/styles` (`check` / `sheet`) validated all 13 YAML families and rendered `docs/plan/screenshots/phase-5-families-sheet.png`.
+  - `cmd/artdir` evaluated the 30-track benchmark (`12 unique families`, `30 unique WorldDNAs`, `0 consecutive repeats`) and exported `docs/plan/screenshots/phase-5-eval/artdir_eval.csv` and `artdir_contact_sheet.png`.
+  - Uncached unit/integration suite passed across `internal/artdir` (4 tests), `cmd/styles` (1 test), `cmd/artdir` (1 test), and existing Go packages.
+
+### Acceptance status notes
+- Schema validation, zero-network rule execution, 30-track variety (`12 >= 8` families, zero consecutive repeats, zero duplicate World DNAs), album Show Bible coherence/replan stability, and safety flash checks are verified automatically.
+- Human ratings on the owner's 30-track corpus (`>= 4/5` mood fit) and LLM-on-vs-off human A/B preference checks remain unchecked until user review.

@@ -1,0 +1,55 @@
+id: cover_native
+name: Cover-native
+value_key: from_cover
+void_mode_default: true
+layer1_shells: [cover_depth_diorama, extended_cover_horizon, hero_in_cover_void]
+sky_presets: [cover_outpainted_360, cover_dominant_gradient, cover_vignette_void]
+palette:
+  neutrals: [cover dark neutral, cover midtone, cover highlight]
+  neutral_hexes: ["#0B0C10", "#3D424D", "#EAE8E3"]
+  accent_from_cover: true
+  accent_hue_range_deg: [0, 360]
+  default_accent: "#FFFFFF"
+environments: [depth_diorama_stage, cover_world_projection, parallax_relief_chamber]
+heroes: [cover_subject_3d_lift, parallax_cutout_hero, cover_bust_relight]
+materials: [cover_albedo_relight, painted_relief_matte, translucent_depth_card, cover_specular_foil]
+lights:
+  key: cover_matched_key
+  rim: cover_accent_edge_rim
+  practicals: cover_highlight_glow
+  beams: accent_haze_cones
+atmosphere:
+  haze: cover_palette_mist
+  particles: cover_accent_motes
+fx: [depth_parallax_breathe, cover_brush_shimmer, bokeh_background_soften, frame_border_dissolve]
+camera:
+  lenses_mm: [35, 50, 85]
+  moves: [parallax_push_in, gentle_diorama_arc, locked_portrait_breathe]
+  cut_rate: medium
+  handheld: 0.01
+grade:
+  exposure_ev: 0.0
+  contrast: 1.12
+  bloom_threshold: 0.84
+  grain: 0.07
+  lut: identity_cover_preserve
+motion: diorama_sculptural
+transitions: [cover_depth_rack_cut, flash_cut_on_drop, cross_dissolve]
+reaction:
+  kick: cover_key_relight_pulse
+  snare: cover_accent_rim_pop
+  hat: accent_mote_sparkle
+  vocal: cover_subject_emissive
+  bass: parallax_depth_swell
+visual_keywords: [album, portrait, sculpture, illustration, painting, artwork, iconic, figure, collage]
+music_fit:
+  valence: [0.0, 1.0]
+  arousal: [0.0, 1.0]
+  organic: [0.0, 1.0]
+  darkness: [0.0, 1.0]
+  genres:
+    indie: 0.75
+    hip-hop: 0.75
+    electronic: 0.75
+    soundtrack: 0.8
+    pop: 0.75

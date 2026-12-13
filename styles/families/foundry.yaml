@@ -1,0 +1,55 @@
+id: foundry
+name: Foundry
+value_key: low
+void_mode_default: true
+layer1_shells: [crucible_pit, iron_gantry_hall, turbine_void]
+sky_presets: [furnace_soot_darkness, ember_smoke_vault, slag_glow_overcast]
+palette:
+  neutrals: [charred iron, foundry soot, slag steel]
+  neutral_hexes: ["#070505", "#1A1412", "#473B36"]
+  accent_from_cover: true
+  accent_hue_range_deg: [5, 50]
+  default_accent: "#FF4800"
+environments: [molten_crucible, blast_furnace_bay, hydraulic_press_corridor, slag_catwalk]
+heroes: [molten_iron_golem, hydraulic_piston_rig, ember_wraith, turbine_sentinel]
+materials: [forged_cast_iron, molten_slag_emissive, scorched_carbon, oiled_steel]
+lights:
+  key: molten_pool_uplight
+  rim: arc_welder_flare
+  practicals: furnace_slit_vents
+  beams: sodium_smoke_shafts
+atmosphere:
+  haze: thick_industrial_smoke
+  particles: heavy_ember_sparks
+fx: [welding_spark_shower, heat_distortion, steam_vent_burst, slag_drip]
+camera:
+  lenses_mm: [24, 35, 50]
+  moves: [hydraulic_punch_in, low_gantry_track, tight_impact_lock]
+  cut_rate: high
+  handheld: 0.04
+grade:
+  exposure_ev: -0.35
+  contrast: 1.32
+  bloom_threshold: 0.72
+  grain: 0.14
+  lut: furnace_ember_bleach
+motion: heavy_mechanical
+transitions: [blast_door_slam, arc_flash_cut, blackout_cut]
+reaction:
+  kick: furnace_uplight_thump
+  snare: arc_welder_strobe
+  hat: ember_spark_burst
+  vocal: magma_vein_pulse
+  bass: steam_pressure_haze
+visual_keywords: [fire, metal, forge, industrial, iron, red, orange, spark, machine, smoke, heavy, dark]
+music_fit:
+  valence: [0.0, 0.45]
+  arousal: [0.7, 1.0]
+  organic: [0.0, 0.35]
+  darkness: [0.7, 1.0]
+  genres:
+    hard techno: 0.98
+    industrial: 0.98
+    metal: 0.95
+    dark techno: 0.92
+    dubstep: 0.85

@@ -1,0 +1,55 @@
+id: brutal_sun
+name: Brutal Sun
+value_key: high
+void_mode_default: false
+layer1_shells: [salt_flat_horizon, brutalist_amphitheater, red_canyon_monolith]
+sky_presets: [bleached_noon_glare, sodium_desert_haze, ochre_zenith]
+palette:
+  neutrals: [bleached limestone, dune travertine, deep shadow ochre]
+  neutral_hexes: ["#EFE6D5", "#C7B49A", "#2C1D13"]
+  accent_from_cover: true
+  accent_hue_range_deg: [10, 65]
+  default_accent: "#FF5A1F"
+environments: [salt_flat, concrete_wadi, sandstone_megalith, solar_basin]
+heroes: [weathered_sundial_totem, cloaked_pilgrim, brass_pendulum_tower, cracked_basalt_colossus]
+materials: [raw_travertine, brushed_brass, parched_clay, solar_mirror]
+lights:
+  key: hard_zenith_sun
+  rim: desert_bounce_fill
+  practicals: mirror_heliostats
+  beams: heat_shimmer_shafts
+atmosphere:
+  haze: dry_dust_mirage
+  particles: windblown_sand
+fx: [heat_haze, hard_shadow_sweep, solar_flare_bar, dust_devil]
+camera:
+  lenses_mm: [21, 35, 105]
+  moves: [locked_telephoto, lateral_track, slow_push]
+  cut_rate: medium
+  handheld: 0.02
+grade:
+  exposure_ev: 0.35
+  contrast: 1.28
+  bloom_threshold: 0.92
+  grain: 0.12
+  lut: Kodak_bleach_desert
+motion: stark_deliberate
+transitions: [hard_daylight_cut, whiteout_flash, shadow_wipe]
+reaction:
+  kick: sun_glare_kick
+  snare: heliostat_glint
+  hat: heat_shimmer_ripple
+  vocal: totem_brass_glint
+  bass: horizon_mirage_weight
+visual_keywords: [desert, sun, sand, canyon, gold, monolith, stone, dry, warm, dawn, dune, architecture]
+music_fit:
+  valence: [0.35, 0.85]
+  arousal: [0.4, 0.9]
+  organic: [0.5, 0.95]
+  darkness: [0.0, 0.4]
+  genres:
+    afro house: 0.95
+    minimal: 0.85
+    organic house: 0.8
+    hypnotic techno: 0.85
+    desert blues: 0.9
