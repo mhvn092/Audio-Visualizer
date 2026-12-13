@@ -85,4 +85,18 @@ beat-synced relighting, while seamlessly running Procedural Mode whenever no pla
 
 ## Results
 
-*(Not started yet.)*
+## Results
+
+Implemented Phase 7 Stage 4K Relightable Compositor, hardware ring-buffered decoder, VRAM budget tracker, and Procedural Mode bridge on branch `phase-7-stage-compositor`:
+
+- **Hardware 10-bit Plate Decoder & Bounded Ring Buffer (`internal/render/wgpu/plate_decode.go`)**:
+  - Added `PlateManifest`, `LoadPlateManifest`, `PlateRingBuffer` (16–24 frame rolling buffer bounded under `<= 600 MB` VRAM per plate), `DecodeHardwareNVDEC` (FFmpeg CUDA `-hwaccel cuda` for `rgb.mkv` + 2x2 tiled `gray16le` `gbuff.mkv` unpacked into half-res RGBA16F depth/octahedral-normal/matte), and zero-alloc `SampleBeatPair(canonicalBeat)`.
+- **4K Relightable G-Buffer Compositor & Optics (`internal/render/wgpu/stage_compositor.wgsl`, `stage_compositor.go`)**:
+  - Compiled production `stage_compositor.wgsl` (`naga.Compile` -> valid SPIR-V) supporting hermite beat-warped `rgbA`/`rgbB` + silhouette-protected G-buffer blending, live backdrop swapping (`Void` / `High-Key` / `Mist`), depth-occluded native volumetric laser fans & haze, World-Normal live kick/rim/sky-bounce relighting, exposure EV, AgX tonemapping, grain, and triangular-PDF dither.
+  - Zero-alloc `PackStageCompUniforms`, `StageVRAMBudget` (`<= 2.5 GB` hard ceiling on RTX 3080 leaving `>= 7.5 GB` for Studio), and `DirectorToRenderFrame` mapping all 13 `artdir` style families onto WebGPU Procedural Stage Mode.
+- **Verification**:
+  - `go test -count=1 ./internal/render/wgpu/...` -> PASS (`5.331s`), including `TestStageCompositorWGSLCompilesToSPIRV`, `TestPlateRingBufferBeatWarpZeroStallAndVRAMBudget` (0 allocs), and `TestDirectorToRenderFrameCoversAll13Families`.
+
+### Acceptance status notes
+- SPIR-V shader compilation, zero-alloc uniform packing, Beat 1 canonical wrap indexing, 2.5 GB VRAM ceiling checks, and all existing Phase 2 WebGPU tests passed.
+- Human Blind A/B visual study (`>= 5` viewers), physical 30 s video capture shimmer audit, and full 20-transition live hardware-decode endurance benchmark remain unchecked pending user review / live capture.
