@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -311,6 +312,9 @@ func (g *Game) Step(in render.InputEvents, dt float32) {
 		g.hud.Toggle()
 		g.updateWindowTitle()
 	}
+	if in.ResizeW > 0 && in.ResizeH > 0 && g.renderer != nil {
+		g.renderer.Resize(in.ResizeW, in.ResizeH)
+	}
 	if in.NextArtwork {
 		g.texLib.SwitchOnBeat()
 		g.syncCurrentArtwork()
@@ -459,6 +463,8 @@ func (g *Game) Run() error {
 }
 
 func main() {
+	runtime.LockOSThread()
+
 	rendererBackend := flag.String("renderer", "wgpu", "renderer backend: wgpu (default) or ebiten (requires -tags legacy)")
 	replayPath := flag.String("replay", "", "run visuals from a WAV file instead of loopback capture")
 	testPattern := flag.String("testpattern", "", "optional test pattern (e.g. 'ramp' for 0-5% gray ramp)")

@@ -102,6 +102,10 @@ func (mr *MetadataReader) Start() {
 			}
 
 			fullTrack := title
+			if IsLikelyVideoMedia(title, artist, album, "") {
+				title, artist, album = "", "", ""
+				fullTrack = ""
+			}
 			if artist != "" {
 				if fullTrack != "" {
 					fullTrack += " - " + artist

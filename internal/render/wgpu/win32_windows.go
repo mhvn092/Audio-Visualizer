@@ -55,6 +55,8 @@ const (
 	swShow             = 5
 	pmRemove           = 0x0001
 	wmDestroy          = 0x0002
+	wmSize             = 0x0005
+	wmEraseBkgnd       = 0x0014
 	wmClose            = 0x0010
 	wmQuit             = 0x0012
 	wmKeyDown          = 0x0100
@@ -122,6 +124,16 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case wmDestroy:
 		pendingInput.Quit = true
 		procPostQuitMessage.Call(0)
+		return 0
+	case wmEraseBkgnd:
+		return 1
+	case wmSize:
+		w := int(lParam & 0xFFFF)
+		h := int((lParam >> 16) & 0xFFFF)
+		if w > 0 && h > 0 {
+			pendingInput.ResizeW = w
+			pendingInput.ResizeH = h
+		}
 		return 0
 	case wmKeyDown:
 		// Ignore auto-repeat (bit 30 of lParam)

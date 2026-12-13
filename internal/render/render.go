@@ -151,6 +151,8 @@ type InputEvents struct {
 	PinAlbum         bool // A: Pin current album to Vault
 	ToggleBoxMode    bool // M: Fourth-wall Box Mode off-axis toggle
 	ToggleCalibrate  bool // C: Latency click+flash calibration toggle
+	ResizeW          int
+	ResizeH          int
 }
 
 // Renderer is the common interface implemented by both the WebGPU renderer and legacy Ebiten renderer.

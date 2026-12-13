@@ -1,6 +1,7 @@
 package ear
 
 import (
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -53,43 +54,119 @@ type MediaSnapshot struct {
 	Title       string
 	Artist      string
 	Album       string
+	SourceApp   string
 	IsPlaying   bool
 	Position    time.Duration
 	LastUpdated time.Time
 }
 
-// QueryCurrentSession queries the currently active media session
+// IsLikelyVideoMedia filters out movies, TV episodes, and dedicated video players from GSMTC
+// so the music visualizer does not attach to films or video streams.
+func IsLikelyVideoMedia(title, artist, album, sourceApp string) bool {
+	app := strings.ToLower(strings.TrimSpace(sourceApp))
+	videoApps := []string{
+		"mpc-hc", "mpc-be", "potplayer", "mpv", "zunevideo", "microsoft.zunevideo",
+		"plex", "kodi", "netflix", "primevideo", "disney", "kmplayer", "gom",
+	}
+	for _, va := range videoApps {
+		if strings.Contains(app, va) {
+			return true
+		}
+	}
+
+	combined := strings.ToLower(strings.Join([]string{title, artist, album}, " "))
+	videoExts := []string{".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".webm", ".flv", ".ts", ".m2ts", "_mkv", "_mp4"}
+	for _, ext := range videoExts {
+		if strings.Contains(combined, ext) {
+			return true
+		}
+	}
+	ripTokens := []string{
+		"brrip", "bdrip", "bluray", "blu-ray", "webrip", "web-dl", "hdrip", "dvdrip",
+		"mkvcage", "yify", "yts", "rarbg", "x264", "x265", "h264", "h265",
+		"720p", "1080p", "2160p", "4krip", "10bit.", "remux",
+	}
+	for _, tok := range ripTokens {
+		if strings.Contains(combined, tok) {
+			return true
+		}
+	}
+	if strings.Contains(app, "vlc") && (artist == "" || strings.Contains(combined, "p ")) {
+		return true
+	}
+	return false
+}
+
+// QueryCurrentSession queries GSMTC music sessions, skipping video players/movies and preferring active playback.
 func (r *WinRTMediaReader) QueryCurrentSession() (*MediaSnapshot, error) {
 	if r.manager == nil {
 		return nil, ole.NewError(ole.E_FAIL)
 	}
 
+	var bestPlaying *MediaSnapshot
+	var bestPaused *MediaSnapshot
+
+	if sessions, err := r.manager.GetSessions(); err == nil && sessions != nil {
+		defer sessions.Release()
+		if cnt, gerr := sessions.GetSize(); gerr == nil {
+			for i := uint32(0); i < cnt; i++ {
+				ptr, aerr := sessions.GetAt(i)
+				if aerr != nil || ptr == nil {
+					continue
+				}
+				sess := (*control.GlobalSystemMediaTransportControlsSession)(ptr)
+				snap := readSessionSnapshot(sess)
+				sess.Release()
+				if snap == nil || IsLikelyVideoMedia(snap.Title, snap.Artist, snap.Album, snap.SourceApp) {
+					continue
+				}
+				if snap.IsPlaying && bestPlaying == nil {
+					bestPlaying = snap
+				} else if bestPaused == nil {
+					bestPaused = snap
+				}
+			}
+		}
+	}
+	if bestPlaying != nil {
+		return bestPlaying, nil
+	}
+	if bestPaused != nil {
+		return bestPaused, nil
+	}
+
 	session, err := r.manager.GetCurrentSession()
 	if err != nil || session == nil {
-		return nil, nil // No active session playing right now
+		return nil, nil
 	}
 	defer session.Release()
+	snap := readSessionSnapshot(session)
+	if snap == nil || IsLikelyVideoMedia(snap.Title, snap.Artist, snap.Album, snap.SourceApp) {
+		return nil, nil
+	}
+	return snap, nil
+}
 
+func readSessionSnapshot(session *control.GlobalSystemMediaTransportControlsSession) *MediaSnapshot {
+	if session == nil {
+		return nil
+	}
 	snap := &MediaSnapshot{
 		LastUpdated: time.Now(),
 	}
+	if app, err := session.GetSourceAppUserModelId(); err == nil {
+		snap.SourceApp = app
+	}
 
-	// 1. Playback Info (Playing / Paused)
-	playbackInfo, err := session.GetPlaybackInfo()
-	if err == nil && playbackInfo != nil {
+	if playbackInfo, err := session.GetPlaybackInfo(); err == nil && playbackInfo != nil {
 		defer playbackInfo.Release()
-		status, err := playbackInfo.GetPlaybackStatus()
-		if err == nil {
-			// 4 = GlobalSystemMediaTransportControlsSessionPlaybackStatusPlaying
+		if status, serr := playbackInfo.GetPlaybackStatus(); serr == nil {
 			snap.IsPlaying = (status == 4)
 		}
 	}
 
-	// 2. Timeline Properties (Track Position)
-	timelineProps, err := session.GetTimelineProperties()
-	if err == nil && timelineProps != nil {
+	if timelineProps, err := session.GetTimelineProperties(); err == nil && timelineProps != nil {
 		defer timelineProps.Release()
-		// GetPosition returns a foundation.TimeSpan (100-nanosecond units)
 		vtbl := (*[9]uintptr)(unsafe.Pointer(timelineProps.RawVTable))
 		var timeSpan int64
 		hr, _, _ := syscall.SyscallN(vtbl[7], uintptr(unsafe.Pointer(timelineProps)), uintptr(unsafe.Pointer(&timeSpan)))
@@ -98,15 +175,11 @@ func (r *WinRTMediaReader) QueryCurrentSession() (*MediaSnapshot, error) {
 		}
 	}
 
-	// 3. Media Properties (Title, Artist, Album)
-	mediaPropsOp, err := session.TryGetMediaPropertiesAsync()
-	if err == nil && mediaPropsOp != nil {
+	if mediaPropsOp, err := session.TryGetMediaPropertiesAsync(); err == nil && mediaPropsOp != nil {
 		defer mediaPropsOp.Release()
-		propsPtr, err := awaitWinRTAsync(mediaPropsOp, 500*time.Millisecond)
-		if err == nil && propsPtr != nil {
+		if propsPtr, aerr := awaitWinRTAsync(mediaPropsOp, 350*time.Millisecond); aerr == nil && propsPtr != nil {
 			props := (*control.GlobalSystemMediaTransportControlsSessionMediaProperties)(propsPtr)
 			defer props.Release()
-
 			if t, err := props.GetTitle(); err == nil {
 				snap.Title = t
 			}
@@ -119,7 +192,7 @@ func (r *WinRTMediaReader) QueryCurrentSession() (*MediaSnapshot, error) {
 		}
 	}
 
-	return snap, nil
+	return snap
 }
 
 // awaitWinRTAsync polls IAsyncInfo completion status and retrieves the result pointer
